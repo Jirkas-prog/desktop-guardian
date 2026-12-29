@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$TestExchange,
     [string]$Output = (Join-Path $PSScriptRoot '..\tmp\screens')
@@ -11,6 +11,18 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class GuardianTest {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls,string title);
+    [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
+        public int size, flags;
+        public IntPtr active, focus, capture, menuOwner, moveSize, caret;
+        public int left, top, right, bottom;
+    }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+    public static bool MenuOpen(IntPtr hwnd) {
+        uint pid;
+        var info = new GuiInfo { size = Marshal.SizeOf(typeof(GuiInfo)) };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(hwnd, out pid), ref info)
+            && (info.flags & 4) != 0 && info.menuOwner == hwnd;
+    }
     delegate bool Callback(IntPtr window,IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window,Callback callback,IntPtr data);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr window,StringBuilder name,int len);
@@ -43,6 +55,18 @@ public static class GuardianTest {
     [StructLayout(LayoutKind.Sequential)] public struct Box { public int x,y,width,height; }
 }
 '@
+function Test-GuardianTray {
+    foreach ($click in 0x202,0x205) {
+        $null=[GuardianTest]::PostMessageW($hwnd,0x8001,1,$click)
+        for ($i=0; $i -lt 50 -and ![GuardianTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+        if (![GuardianTest]::MenuOpen($hwnd)) { throw "Tray menu did not open ($click)" }
+        $null=[GuardianTest]::PostMessageW($hwnd,0x1f,0,0)
+        for ($i=0; $i -lt 50 -and [GuardianTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+        if ([GuardianTest]::MenuOpen($hwnd)) { throw "Tray menu did not close ($click)" }
+    }
+    "Left and right tray clicks passed."
+}
+
 function Get-GuardianControl([int]$Id) {
     for ($i=0;$i -lt 20;$i++) {
         $button=[GuardianTest]::GetDlgItem($hwnd,$Id)
@@ -122,11 +146,7 @@ function Test-GuardianQuick([string]$Language) {
     [uint32]$owner=0
     $mainThread=[GuardianTest]::GetWindowThreadProcessId($main,[ref]$owner)
     foreach ($action in 'Close','Escape','Deactivate','AltF4','Open') {
-        if ($action -eq 'Close') {
-            $null=[GuardianTest]::PostMessageW($main,0x8001,1,0x205)
-        } else {
-            $null=[GuardianTest]::PostMessageW($main,0x8002,2,0)
-        }
+        $null=[GuardianTest]::PostMessageW($main,0x8002,2,0)
         for ($i=0;$i -lt 50;$i++) {
             Start-Sleep -Milliseconds 40
             $hwnd=[GuardianTest]::FindWindowW('DesktopGuardianQuickPreview',[NullString]::Value)
@@ -193,6 +213,7 @@ try {
     }
     Assert-GuardianLabel 11 'Nastavení'
     Save-GuardianScreen 'layouts-cs'
+    Test-GuardianTray
     Test-GuardianQuick 'cs'
     Invoke-GuardianButton 11
     Save-GuardianScreen 'settings-cs'
@@ -200,6 +221,7 @@ try {
     Assert-GuardianLabel 11 'Settings'
     Assert-GuardianLabel 19 'On'
     Save-GuardianScreen 'settings'
+    Test-GuardianTray
     Test-GuardianQuick 'en'
     Invoke-GuardianButton 19
     Assert-GuardianLabel 19 'Off'

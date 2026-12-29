@@ -170,7 +170,9 @@ Applying a settings profile keeps the current layout selected and updates its gr
 
 ## Quick actions
 
-Right-click the shield near the clock to open a small window beside the pointer. The header shows the active profile and the number of saved icons. Choose **Update layout** to save your current positions, or **Restore layout** to move icons back to the saved positions. To switch profiles or change settings, choose **Open app**.
+Left-click or right-click the shield near the clock for a text menu. **Start at sign-in** shows a check mark when enabled. **Exit** stops the app for this session and leaves that check mark unchanged.
+
+For the blue panel, right-click an empty area of the desktop and choose **Quick menu**. The header shows the active profile and the number of saved icons. Choose **Update layout** to save your current positions, or **Restore layout** to move icons back to the saved positions. To switch profiles or change settings, choose **Open app**.
 
 <img src="quick.png" width="316" alt="Quick menu with the Default profile, Update layout, Restore layout, Open app and Exit">
 
@@ -178,10 +180,9 @@ Close the panel with **×**, **Esc**, **Alt+F4** or a click outside it. Protecti
 
 | Where | Action |
 | --- | --- |
-| Tray icon, left-click | Open the window. |
-| Tray icon, right-click | Open the Quick menu. |
+| Tray icon, either button | Open the text menu with layout commands, sign-in, settings and exit. |
 | Desktop → **Update layout** | Save current positions in the active profile. |
-| Desktop → **Quick menu** | Open the same window beside the pointer. |
+| Desktop → **Quick menu** | Show the panel with the profile name and icon count. |
 | Desktop → **Open Desktop Guardian** | Show the main window. |
 
 On Windows 11, the desktop commands use the classic context menu. Right-click an empty area and select **Show more options** if the commands are absent from the first menu.
@@ -190,7 +191,7 @@ Closing or minimizing the main window leaves the app running. Choose **Exit** in
 
 ### Start at sign-in
 
-The installer enables **Settings → Start at sign-in** for your Windows account. After you sign in, look for the shield near the clock or under the tray overflow arrow. The main window stays closed. If the taskbar is still loading, Desktop Guardian retries the tray icon automatically. To skip the next sign-in, turn the setting off. If Windows has disabled the app separately, enable **Desktop Guardian** in **Task Manager → Startup apps**.
+A new installation enables **Settings → Start at sign-in** for your Windows account. Upgrades keep your choice. After you sign in, look for the shield near the clock or under the tray overflow arrow. The main window stays closed. If the taskbar is still loading, Desktop Guardian retries the tray icon automatically. Clear the check mark to disable automatic startup until you enable it again. If Windows has disabled the app separately, enable **Desktop Guardian** in **Task Manager → Startup apps**.
 
 ## Configure protection
 

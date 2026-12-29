@@ -226,14 +226,21 @@ impl Menu {
     }
     pub fn show(&self, hwnd: HWND, anchor: HWND) -> u32 {
         unsafe {
-            let mut r = zeroed();
-            GetWindowRect(anchor, &mut r);
+            let mut p: POINT = zeroed();
+            if anchor.is_null() {
+                GetCursorPos(&mut p);
+            } else {
+                let mut r = zeroed();
+                GetWindowRect(anchor, &mut r);
+                p.x = r.left;
+                p.y = r.bottom;
+            }
             SetForegroundWindow(hwnd);
             let id = TrackPopupMenu(
                 self.0,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                r.left,
-                r.bottom,
+                TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_WORKAREA,
+                p.x,
+                p.y,
                 0,
                 hwnd,
                 null(),

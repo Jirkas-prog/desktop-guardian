@@ -2,7 +2,7 @@
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.6.1/DesktopGuardian-2.6.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.6.1) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.6.1/DesktopGuardian-2.6.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.7.0/DesktopGuardian-2.7.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.7.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.7.0/DesktopGuardian-2.7.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers each icon's cell and adjusts its position when the resolution changes.
 
@@ -12,7 +12,7 @@
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.6.1-x64.msi` and open **Desktop Guardian** from Start.
+1. Run `DesktopGuardian-2.7.0-x64.msi` and open **Desktop Guardian** from Start.
 2. To switch from Czech to English, select the upper-right tab, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
@@ -57,8 +57,8 @@ Open **Settings → Settings profiles → Save current as…**. Save a setup for
 
 ## Windows integration
 
-- **System tray** · Left-click the shield for the full app. Right-click for the [Quick menu](docs/USER-GUIDE.md#quick-actions), where you can update or restore the active layout.
-- **Start at sign-in** · The installer sets up a quiet start in the system tray. Change this in **Settings**.
+- **System tray** · Click or right-click the shield for a [short text menu](docs/USER-GUIDE.md#quick-actions). Open the app, update or restore your layout, change startup or exit.
+- **Start at sign-in** · The installer sets up a quiet start in the system tray. Toggle it in the tray menu or **Settings**. Upgrades keep your choice.
 - **Desktop menu** · Right-click an empty area. On Windows 11, select **Show more options** to reach the classic menu.
 - **Appearance** · Blue is the default. Choose System, Light or Dark in **Settings**.
 - **Local storage** · Layouts and preferences stay in your Windows user profile. Layout exports may include local paths. Settings exports include the selected picture and its metadata when you use a custom background.
@@ -70,7 +70,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.6.1-x64.msi'
+$msi = 'DesktopGuardian-2.7.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

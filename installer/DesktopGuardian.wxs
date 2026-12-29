@@ -1,8 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.6.1"
+  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.7.0"
            UpgradeCode="D4E57C17-409F-47D0-BF2E-FDFAB596DB65" Scope="perUser"
            Language="1033" Codepage="1250" InstallerVersion="500">
     <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="A newer version of Desktop Guardian is already installed." />
+    <Property Id="PREVIOUSSTART">
+      <RegistrySearch Id="PreviousStartCommand" Root="HKCU"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DesktopGuardian" Type="raw" />
+    </Property>
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Guardian.ico" SourceFile="build\app.ico" />
     <Property Id="ARPPRODUCTICON" Value="Guardian.ico" />
@@ -15,8 +19,6 @@
             <File Id="GuardianExe" Name="DesktopGuardian.exe" Source="$(var.AppExe)" KeyPath="no"/>
             <RegistryValue Root="HKCU" Key="Software\DesktopGuardian" Name="Installed"
                            Type="integer" Value="1" KeyPath="yes" />
-            <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
-                           Name="DesktopGuardian" Type="string" Value="&quot;[#GuardianExe]&quot; /tray" />
             <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Desktop Guardian"
                       Target="[#GuardianExe]" WorkingDirectory="INSTALLDIR" Icon="Guardian.ico" />
             <RemoveFolder Id="RemoveApp" Directory="INSTALLDIR" On="uninstall" />
@@ -37,6 +39,11 @@
               <RegistryValue Key="command" Type="string" Value="&quot;[#GuardianExe]&quot;" />
             </RegistryKey>
           </Component>
+          <!-- AppSearch runs before removal of the earlier MSI. Keep opt-outs on upgrade. -->
+          <Component Id="StartAtSignIn" Guid="*" Condition="PREVIOUSSTART OR (NOT WIX_UPGRADE_DETECTED AND NOT Installed)">
+            <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                           Name="DesktopGuardian" Type="string" Value="&quot;[#GuardianExe]&quot; /tray" KeyPath="yes" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -45,6 +52,9 @@
     <InstallExecuteSequence>
       <Custom Action="CloseGuardian" Before="InstallValidate" Condition="Installed AND REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
-    <Feature Id="Main"><ComponentRef Id="Application" /></Feature>
+    <Feature Id="Main">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="StartAtSignIn" />
+    </Feature>
   </Package>
 </Wix>

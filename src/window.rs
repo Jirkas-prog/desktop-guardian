@@ -36,6 +36,7 @@ use windows_sys::{
 
 const CLASS: *const u16 = w!("DesktopGuardianWindow");
 const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+const TRAY_MENU: u32 = 37;
 const DISPLAY_CHANGED: u32 = 36;
 const TICK: u32 = 30;
 const TRAY_RETRY: usize = 2;
@@ -76,14 +77,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_COMMAND if lp != 0 && wp >> 16 == 0 && wp as u32 != EDIT => send(wp as u32),
         TRAY => match lp as u32 {
-            WM_LBUTTONUP => send(OPEN),
-            WM_RBUTTONUP => send(QUICK),
+            WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU => send(TRAY_MENU),
             _ => (),
         },
         WM_TIMER if wp == TRAY_RETRY => send(RECREATE_TRAY),
         WM_TIMER => send(TICK),
         WM_DISPLAYCHANGE => send(DISPLAY_CHANGED),
         WM_SETTINGCHANGE | WM_THEMECHANGED => send(RELOAD),
+        ACTION if wp as u32 == TRAY_MENU => {
+            EndMenu();
+        }
         WM_CLOSE => {
             EndMenu();
             send(HIDE);
@@ -245,6 +248,43 @@ impl Window {
         menu.show(self.hwnd, GetDlgItem(self.hwnd, id as i32))
     }
 
+    fn tray_menu(&mut self) -> u32 {
+        let e = &mut self.app;
+        if !e.preview {
+            e.startup = startup();
+        }
+        let t = |key| e.store.language.get(key);
+        let menu = Menu::new();
+        menu.item(OPEN, t(Text::Open), false);
+        menu.line();
+        menu.item(UPDATE, t(Text::Update), false);
+        menu.item(RESTORE, t(Text::Restore), false);
+        if e.has_hidden() || e.guard_only {
+            menu.item(
+                MINIMAL,
+                t(if e.guard_only {
+                    Text::ResumeApp
+                } else {
+                    Text::OnlyGuard
+                }),
+                false,
+            );
+        }
+        menu.line();
+        menu.item(STARTUP, t(Text::Startup), e.startup);
+        menu.item(CONFIG, t(Text::Settings), false);
+        menu.line();
+        menu.item(
+            QUIT,
+            t(if e.has_hidden() {
+                Text::ExitAll
+            } else {
+                Text::Exit
+            }),
+            false,
+        );
+        menu.show(self.hwnd, null_mut())
+    }
     unsafe fn command(&mut self, id: u32) -> Result<(), Text> {
         let e = &mut self.app;
         match id {
@@ -619,6 +659,15 @@ impl Window {
                         continue;
                     }
                 }
+                if id == TRAY_MENU {
+                    if let Some(p) = &panel {
+                        p.hide();
+                    }
+                    id = self.tray_menu();
+                    if id == 0 {
+                        continue;
+                    }
+                }
                 if id == QUICK {
                     if panel.is_none() {
                         panel = Panel::new(hwnd, self.app.preview);
@@ -661,7 +710,7 @@ impl Window {
                     continue;
                 }
                 if id != TICK && id != RELOAD && id != RECREATE_TRAY {
-                    if self.app.guard_only && id < PICK {
+                    if self.app.guard_only && id < PICK && id != STARTUP {
                         self.app.minimal(false);
                     }
                     self.app.notice = None;
