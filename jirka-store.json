@@ -8,12 +8,12 @@
       "description": "Uložte polohy ikon a po změně rozlišení je jedním kliknutím vraťte na místo. Vyberte, kam mají přibývat nové ikony. Instalace přes MSI pro Windows x64.",
       "descriptionEn": "Restore your desktop layout in one click after changing resolution. Choose where new shortcuts land. Installs via MSI for Windows x64.",
       "category": "pc",
-      "version": "2.6.1",
+      "version": "2.7.0",
       "kind": "link",
       "repository": "https://github.com/Jirkas-prog/desktop-guardian",
-      "url": "https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.6.1/DesktopGuardian-2.6.1-x64.msi",
-      "sha256": "5c9da28f347c154329e2b886a0240dd68192ffde4b55ea649035047440436e72",
-      "installUrl": "https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.6.1",
+      "url": "https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.7.0/DesktopGuardian-2.7.0-x64.msi",
+      "sha256": "384342e50bf935fe726876ace446f5cfc9e8d1977c9e3b6886273a2e72473401",
+      "installUrl": "https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.7.0",
       "iconUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/icon.png",
       "screenshotUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/preview.jpg"
     }
