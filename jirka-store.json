@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "id": "desktop-guardian",
+      "name": "Strážce plochy",
+      "nameEn": "Desktop Guardian",
+      "description": "Uložte polohy ikon a po změně rozlišení je jedním kliknutím vraťte na místo. Vyberte, kam mají přibývat nové ikony. Instalace přes MSI pro Windows x64.",
+      "descriptionEn": "Restore your desktop layout in one click after changing resolution. Choose where new shortcuts land. Installs via MSI for Windows x64.",
+      "category": "pc",
+      "version": "2.6.1",
+      "kind": "link",
+      "repository": "https://github.com/Jirkas-prog/desktop-guardian",
+      "url": "https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.6.1/DesktopGuardian-2.6.1-x64.msi",
+      "sha256": "5c9da28f347c154329e2b886a0240dd68192ffde4b55ea649035047440436e72",
+      "installUrl": "https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.6.1",
+      "iconUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/icon.png",
+      "screenshotUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/preview.jpg"
+    }
+  ]
+}
