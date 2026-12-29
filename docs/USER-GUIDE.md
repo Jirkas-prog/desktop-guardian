@@ -170,7 +170,7 @@ Applying a settings profile keeps the current layout selected and updates its gr
 
 ## Quick actions
 
-Left-click or right-click the shield near the clock for a text menu. **Start at sign-in** shows a check mark when enabled. **Exit** stops the app for this session and leaves that check mark unchanged.
+Left-click the shield near the clock to open the window. Right-click for the text menu. **Start at sign-in** shows a check mark when enabled. **Exit** stops the app for this session and leaves that check mark unchanged.
 
 For the blue panel, right-click an empty area of the desktop and choose **Quick menu**. The header shows the active profile and the number of saved icons. Choose **Update layout** to save your current positions, or **Restore layout** to move icons back to the saved positions. To switch profiles or change settings, choose **Open app**.
 
@@ -180,7 +180,8 @@ Close the panel with **×**, **Esc**, **Alt+F4** or a click outside it. Protecti
 
 | Where | Action |
 | --- | --- |
-| Tray icon, either button | Open the text menu with layout commands, sign-in, settings and exit. |
+| Tray icon, left-click | Open or restore the main window. |
+| Tray icon, right-click | Open the text menu with layout commands, sign-in, settings and exit. |
 | Desktop → **Update layout** | Save current positions in the active profile. |
 | Desktop → **Quick menu** | Show the panel with the profile name and icon count. |
 | Desktop → **Open Desktop Guardian** | Show the main window. |

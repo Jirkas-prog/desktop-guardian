@@ -77,7 +77,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_COMMAND if lp != 0 && wp >> 16 == 0 && wp as u32 != EDIT => send(wp as u32),
         TRAY => match lp as u32 {
-            WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU => send(TRAY_MENU),
+            WM_LBUTTONUP => send(OPEN),
+            WM_RBUTTONUP | WM_CONTEXTMENU => send(TRAY_MENU),
             _ => (),
         },
         WM_TIMER if wp == TRAY_RETRY => send(RECREATE_TRAY),

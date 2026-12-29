@@ -11,6 +11,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class GuardianTest {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls,string title);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd,int cmd);
     [StructLayout(LayoutKind.Sequential)] struct GuiInfo {
         public int size, flags;
         public IntPtr active, focus, capture, menuOwner, moveSize, caret;
@@ -56,7 +57,12 @@ public static class GuardianTest {
 }
 '@
 function Test-GuardianTray {
-    foreach ($click in 0x202,0x205) {
+    $null=[GuardianTest]::ShowWindow($hwnd,0)
+    if ([GuardianTest]::IsWindowVisible($hwnd)) {throw 'Expected hidden preview'}
+    $null=[GuardianTest]::PostMessageW($hwnd,0x8001,1,0x202)
+    for ($i=0; $i -lt 50 -and ![GuardianTest]::IsWindowVisible($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
+    if (![GuardianTest]::IsWindowVisible($hwnd) -or [GuardianTest]::MenuOpen($hwnd)) {throw 'Left click did not restore the window'}
+    foreach ($click in 0x205,0x7b) {
         $null=[GuardianTest]::PostMessageW($hwnd,0x8001,1,$click)
         for ($i=0; $i -lt 50 -and ![GuardianTest]::MenuOpen($hwnd); $i++) { Start-Sleep -Milliseconds 40 }
         if (![GuardianTest]::MenuOpen($hwnd)) { throw "Tray menu did not open ($click)" }
