@@ -1,5 +1,6 @@
 use crate::{
     desktop::{dragging, Desktop, Grid},
+    displays::{local, monitor, Display},
     grid::{Axis, Cell, Draft, Edit, GridSpec, Mode, Region, RELATIVE},
     i18n::{Language, Text},
     model::{Icons, Layout, Store},
@@ -29,6 +30,8 @@ pub enum IconFilter {
 pub struct Engine {
     pub store: Store,
     pub grid: Grid,
+    pub displays: Vec<Display>,
+    pub panel: usize,
     pub startup: bool,
     pub preview: bool,
     pub issue: Option<Text>,
@@ -51,7 +54,7 @@ pub struct Engine {
     pub smaller: bool,
     pub dir: PathBuf,
     pub palette: crate::style::Palette,
-    live: Icons,
+    pub(crate) live: Icons,
     next_poll: Instant,
     next_count: Instant,
     list: HWND,
@@ -118,6 +121,8 @@ impl Engine {
             preview,
             startup: preview || shell::startup(),
             grid: Grid::default(),
+            displays: vec![],
+            panel: 0,
             issue: None,
             notice: None,
             draft: Draft::new(Layout::new(String::new(), Icons::new())),
@@ -157,6 +162,15 @@ impl Engine {
                 size: 48,
                 ..Default::default()
             };
+            e.displays.push(Display {
+                id: 1,
+                primary: true,
+                portrait: false,
+                grid: e.grid,
+                bounds: [0, 0, 1920, 1080],
+                inset: (0, 0),
+            });
+            e.store.setup = Display::setup(&e.displays);
             let mut cells = Icons::new();
             for (col, rows) in [(0, 8), (1, 5), (2, 3), (12, 4), (13, 4), (14, 2), (18, 3)] {
                 for row in 0..rows {
@@ -226,9 +240,71 @@ impl Engine {
         e
     }
 
+    pub fn display_changed(&mut self) {
+        self.wallpaper.display_changed();
+        self.next_poll = Instant::now();
+        self.down = None;
+        self.drop_pending = false;
+        self.reflow = true;
+        self.last_change = Some(Instant::now());
+    }
+
+    pub fn preview_displays(&mut self) {
+        assert!(self.preview);
+        let grid = Grid {
+            left: self.grid.width,
+            width: 1080,
+            height: 1900,
+            ..self.grid
+        };
+        self.displays.push(Display {
+            id: 2,
+            primary: false,
+            portrait: true,
+            grid,
+            bounds: [1920, 0, 3000, 1920],
+            inset: (0, 0),
+        });
+        for (id, p) in &mut self.live {
+            if id.starts_with("12-") || id.starts_with("13-") || id.starts_with("14-") {
+                p.0 += 1080;
+                p.1 += 500;
+            }
+        }
+        self.store
+            .select_setup(&self.displays, "", &self.live)
+            .unwrap();
+        self.store.active_mut().stamp = "2026-12-30  10:15:00".into();
+        self.panel = 1;
+        self.begin_draft();
+    }
+
+    pub fn display_name(&self, index: usize) -> String {
+        let lang = self.store.language;
+        let Some(d) = self.displays.get(index) else {
+            return lang.get(Text::Preview).into();
+        };
+        let orientation = lang.get(if d.portrait {
+            Text::Portrait
+        } else {
+            Text::Landscape
+        });
+        if self.displays.len() == 1 {
+            format!("{}  ·  {}", lang.get(Text::Preview), orientation)
+        } else {
+            format!(
+                "{} {}/{}  ·  {}",
+                lang.get(Text::Monitor),
+                index + 1,
+                self.displays.len(),
+                orientation
+            )
+        }
+    }
+
     pub fn begin_draft(&mut self) {
         if let Some(layout) = self.store.active() {
-            self.draft = Draft::new(layout.clone());
+            self.draft = Draft::new(layout.panel(self.panel));
             if !self.live.is_empty() {
                 self.draft
                     .layout
@@ -379,9 +455,10 @@ impl Engine {
                 }
                 self.wallpaper.update(
                     &self.dir,
-                    self.grid,
+                    &self.displays,
                     self.store.active().ok_or(Text::NoProfile)?,
-                    self.store.style,
+                    &self.live,
+                    &self.store.settings(self.startup),
                 )?;
             } else {
                 self.wallpaper.restore(&self.dir)?;
@@ -397,14 +474,25 @@ impl Engine {
         Ok(())
     }
     fn sync_wallpaper(&mut self) {
-        if self.preview || !self.store.waves {
+        if self.preview {
+            return;
+        }
+        if !self.store.waves {
+            if self.wallpaper.needs_restore() {
+                if let Err(err) = self.wallpaper.restore(&self.dir) {
+                    self.say(err);
+                }
+            }
             return;
         }
         if let Some(l) = self.store.active() {
-            if let Err(err) = self
-                .wallpaper
-                .update(&self.dir, self.grid, l, self.store.style)
-            {
+            if let Err(err) = self.wallpaper.update(
+                &self.dir,
+                &self.displays,
+                l,
+                &self.live,
+                &self.store.settings(self.startup),
+            ) {
                 if err == Text::WallpaperChanged {
                     let _ = self.change(|s| s.waves = false);
                 }
@@ -415,7 +503,7 @@ impl Engine {
     pub fn selected_settings(&self) -> Settings {
         self.preset
             .and_then(|i| self.store.presets.get(i))
-            .map(|p| p.settings)
+            .map(|p| p.settings.clone())
             .unwrap_or_else(|| self.store.settings(self.startup))
     }
     pub fn add_preset(&mut self, profile: Preset, import: bool) -> Result<(), Text> {
@@ -456,8 +544,8 @@ impl Engine {
 
     fn settings_effects(
         &mut self,
-        from: Settings,
-        to: Settings,
+        from: &Settings,
+        to: &Settings,
         layout: &Layout,
     ) -> Result<(), Text> {
         if self.preview {
@@ -471,7 +559,7 @@ impl Engine {
         }
         if to.waves {
             self.wallpaper
-                .update(&self.dir, self.grid, layout, to.style)?;
+                .update(&self.dir, &self.displays, layout, &self.live, to)?;
         } else if from.waves {
             self.wallpaper.restore(&self.dir)?;
         }
@@ -491,13 +579,20 @@ impl Engine {
         } else {
             Some(Desktop::read()?)
         };
-        let (g, live) = if let Some(d) = &d {
+        let live = if let Some(d) = &d {
             if d.auto {
                 return Err(Text::AutoArrange);
             }
-            (d.grid, &d.icons)
+            if d.displays != self.displays
+                || self.store.setup != Display::setup(&d.displays)
+                || (self.reflow && self.last_change.is_some())
+            {
+                self.next_poll = Instant::now();
+                return Err(Text::Busy);
+            }
+            &d.icons
         } else {
-            (self.grid, &self.live)
+            &self.live
         };
         let mut next = self.store.clone();
         let layout = self.store.active().ok_or(Text::NoProfile)?;
@@ -509,13 +604,15 @@ impl Engine {
         let msg = match action {
             Action::Capture | Action::Create(_) => {
                 let visible = visible_icons(live, &layout.hidden);
-                let p = spec.plan(g, &visible, &layout.icons, Mode::Capture, false)?;
+                let p = layout.plan(&self.displays, &visible, Mode::Capture, false)?;
                 if let Action::Create(name) = action {
                     next.add_cells(name, spec, p.cells)?;
+                    next.active_mut().extra = layout.extra.clone();
                     next.active_mut().hidden = layout.hidden.clone();
                     Text::NewOk
                 } else {
                     next.capture_cells(spec, p.cells);
+                    next.active_mut().extra = layout.extra.clone();
                     Text::SaveOk
                 }
             }
@@ -567,9 +664,11 @@ impl Engine {
                 if let Some(id) = id {
                     changed.accept_icon(id);
                 } else {
-                    changed.pending.clear();
-                    changed.moved.clear();
-                    changed.origins.clear();
+                    for (id, &cell) in &layout.icons {
+                        if crate::displays::monitor(cell) == self.panel && live.contains_key(id) {
+                            changed.accept_icon(id);
+                        }
+                    }
                 }
                 if changed == *layout {
                     return Ok(());
@@ -583,13 +682,16 @@ impl Engine {
                 {
                     return Err(Text::Recheck);
                 }
-                if !self.draft.layout.valid() || target.effective_size(g)? < target.size {
+                let mut changed = layout.clone();
+                changed.replace_panel(self.panel, &self.draft.layout)?;
+                if changed.effective_size(&self.displays)? < target.size && target.size > spec.size
+                {
                     return Err(Text::TooDense);
                 }
-                if self.draft.layout == *layout {
+                if changed == *layout {
                     return Ok(());
                 }
-                next.capture_edit(self.draft.layout.clone());
+                next.capture_edit(changed);
                 Text::GridOk
             }
             Action::Toggle(id) => {
@@ -603,7 +705,7 @@ impl Engine {
             }
             Action::Undo | Action::Redo => {
                 let back = matches!(action, Action::Undo);
-                config = next.navigate(back, old_settings)?;
+                config = next.navigate(back, old_settings.clone())?;
                 if back {
                     Text::Undone
                 } else {
@@ -612,6 +714,9 @@ impl Engine {
             }
             Action::Import(input) => {
                 let grid = input.grid.ok_or(Text::ImportError)?;
+                if input.extra.len() + 1 != self.displays.len() {
+                    return Err(Text::DisplayMismatch);
+                }
                 if !input.valid() {
                     return Err(Text::ImportError);
                 }
@@ -641,6 +746,7 @@ impl Engine {
                     index += 1;
                 }
                 next.add_cells(&candidate, grid, input.icons)?;
+                next.active_mut().extra = input.extra;
                 next.active_mut().hidden = input.hidden;
                 next.active_mut().pending = input.pending;
                 next.active_mut().moved = input.moved;
@@ -668,45 +774,42 @@ impl Engine {
                 Text::RestoreOk
             }
         };
-        if let Some(s) = config {
+        if let Some(s) = &config {
             next.language = s.language;
             next.theme = s.theme;
             next.protect = s.protect;
             next.corner = s.corner;
             next.waves = s.waves;
-            next.style = s.style;
+            next.apply_styles(s);
         }
-        let target = next.spec();
-        let hidden = next.active().unwrap().hidden.clone();
-        let visible = visible_icons(live, &hidden);
-        let planned = target.plan_layout(
-            g,
-            &visible,
-            next.active().unwrap(),
-            Mode::Restore,
-            next.corner,
-        )?;
-        target.effective_size(g)?;
+        let target = next.active().ok_or(Text::NoProfile)?;
+        let visible = visible_icons(live, &target.hidden);
+        let planned = target.plan(&self.displays, &visible, Mode::Restore, next.corner)?;
+        let size = target.effective_size(&self.displays)?;
         if persist {
             next.active_mut().reconcile(planned.cells.clone(), false);
             if !navigating {
                 next.checkpoint(&self.store);
                 if config.is_some() {
-                    next.undo.last_mut().ok_or(Text::NoProfile)?.settings_step = Some(old_settings);
+                    next.undo.last_mut().ok_or(Text::NoProfile)?.settings_step =
+                        Some(old_settings.clone());
                 }
             }
         }
         let mut attempted_effects = false;
         let result = (|| -> Result<(), Text> {
             if let Some(d) = d {
-                self.position(d, target, &planned.cells, &hidden)?;
+                self.position(d, next.active().ok_or(Text::NoProfile)?, next.corner)?;
             } else {
-                self.grid.size = target.size;
+                self.grid.size = size;
+                for d in &mut self.displays {
+                    d.grid.size = size;
+                }
                 self.live.extend(planned.moves);
             }
-            if let Some(s) = config {
+            if let Some(s) = &config {
                 attempted_effects = true;
-                self.settings_effects(old_settings, s, next.active().ok_or(Text::NoProfile)?)?;
+                self.settings_effects(&old_settings, s, next.active().ok_or(Text::NoProfile)?)?;
             }
             if persist {
                 self.commit(next)?;
@@ -714,11 +817,11 @@ impl Engine {
             Ok(())
         })();
         if let Err(err) = result {
-            if let Some(s) = config {
+            if let Some(s) = &config {
                 let prior = self.store.active().unwrap().clone();
                 if !self.preview {
                     if let Ok(d) = Desktop::read() {
-                        let _ = self.position(d, spec, &prior.icons, &prior.hidden);
+                        let _ = self.position(d, &prior, self.store.corner);
                     }
                 }
                 if attempted_effects {
@@ -728,12 +831,12 @@ impl Engine {
                         restore.waves = false;
                         let _ = self.change(|store| store.waves = false);
                     }
-                    let _ = self.settings_effects(s, restore, &prior);
+                    let _ = self.settings_effects(s, &restore, &prior);
                 }
             }
             return Err(err);
         }
-        if let Some(s) = config {
+        if let Some(s) = &config {
             self.startup = s.start_at_sign_in;
         }
         self.issue = None;
@@ -747,17 +850,16 @@ impl Engine {
     }
 
     // Only touch Explorer's own alignment when it would fight a custom grid.
-    fn position(
-        &mut self,
-        mut d: Desktop,
-        spec: GridSpec,
-        cells: &Icons,
-        hidden: &Icons,
-    ) -> Result<bool, Text> {
+    fn position(&mut self, mut d: Desktop, layout: &Layout, corner: bool) -> Result<bool, Text> {
         if dragging() {
             return Err(Text::Busy);
         }
-        let size = spec.effective_size(d.grid)?;
+        if self.store.setup != Display::setup(&d.displays) {
+            return Err(Text::Busy);
+        }
+        let hidden = &layout.hidden;
+        let spec = layout.grid.ok_or(Text::NoProfile)?;
+        let size = layout.effective_size(&d.displays)?;
         let mut changed = false;
         if d.grid.size != size {
             d.set_size(size)?;
@@ -767,7 +869,10 @@ impl Engine {
             }
             changed = true;
         }
-        let needs_custom = !spec.native(d.grid) || !hidden.is_empty();
+        if d.auto || self.store.setup != Display::setup(&d.displays) {
+            return Err(Text::Busy);
+        }
+        let needs_custom = !layout.extra.is_empty() || !spec.native(d.grid) || !hidden.is_empty();
         if needs_custom && d.snap {
             d.set_snap(false)?;
             let _ = std::fs::write(self.dir.join("resume-alignment"), b"1");
@@ -778,7 +883,10 @@ impl Engine {
             d = Desktop::read()?;
         }
         let visible = visible_icons(&d.icons, hidden);
-        let mut plan = spec.plan(d.grid, &visible, cells, Mode::Restore, self.store.corner)?;
+        if d.auto || self.store.setup != Display::setup(&d.displays) {
+            return Err(Text::Busy);
+        }
+        let mut plan = layout.plan(&d.displays, &visible, Mode::Restore, corner)?;
         d.park(hidden, &mut plan.moves);
         if !hidden.is_empty() {
             d.selection(hidden, false)?;
@@ -795,6 +903,7 @@ impl Engine {
             changed = true;
         }
         self.smaller = size != spec.size;
+        self.displays = d.displays;
         self.grid = d.grid;
         self.list = d.list;
         self.live = d.icons;
@@ -886,9 +995,14 @@ impl Engine {
                         continue;
                     }
                     // Even if all cells filled up, never strand an icon outside the view.
-                    let slot = spec.nearest(pref, &occupied).unwrap_or(pref);
+                    let slot = l.nearest(pref, &occupied).unwrap_or(pref);
                     occupied.insert(id.clone(), slot);
-                    moves.insert(id.clone(), spec.pixel(d.grid, slot));
+                    let i = monitor(slot);
+                    let g = d.displays.get(i).map_or(d.grid, |m| m.grid);
+                    moves.insert(
+                        id.clone(),
+                        l.spec_at(i).unwrap_or(spec).pixel(g, local(slot)),
+                    );
                 }
                 if !moves.is_empty() {
                     let _ = d.apply(&moves);
@@ -1006,16 +1120,10 @@ impl Engine {
         if d.auto {
             return Err(Text::AutoArrange);
         }
-        let changed_display = d.grid != self.grid || d.list != self.list;
+        let changed_display = d.displays != self.displays || d.list != self.list;
         self.update_names(&d);
         self.list = d.list;
         let mut refresh = false;
-        if self.store.active().is_none() {
-            let mut next = self.store.clone();
-            next.initialize_grid(&d.key, d.grid, &d.icons)?;
-            self.commit(next)?;
-            refresh = true;
-        }
         self.reflow |= changed_display;
         let deliberate = std::mem::take(&mut self.drop_pending) && !self.reflow;
         if deliberate || changed_display {
@@ -1031,6 +1139,7 @@ impl Engine {
         if changed && !deliberate && !new_item {
             self.last_change = Some(Instant::now());
             self.grid = d.grid;
+            self.displays = d.displays;
             self.live = d.icons;
             self.next_poll = Instant::now() + Duration::from_millis(750);
             return Ok(true);
@@ -1041,6 +1150,25 @@ impl Engine {
                 .is_some_and(|at| at.elapsed() < Duration::from_millis(700))
         {
             return Ok(refresh);
+        }
+        // Explorer can report transient screen configurations while docking.
+        // Wait for stable geometry and icon positions before switching libraries.
+        if self.store.active().is_none() || self.store.setup != Display::setup(&d.displays) {
+            let mut next = self.store.clone();
+            next.select_setup(&d.displays, &d.key, &d.icons)?;
+            let notify = !self.store.setup.is_empty();
+            self.commit(next)?;
+            self.panel = 0;
+            self.palette = self.store.palette(0);
+            self.wallpaper.display_changed();
+            self.icon_page = 0;
+            self.begin_draft();
+            self.begin_region();
+            self.sample = 0;
+            if notify {
+                self.say(Text::SetupChanged);
+            }
+            refresh = true;
         }
         let keep = self.store.protect || self.last_change.is_none() || self.attempts > 0;
         let mode = if deliberate || (!keep && !self.reflow) {
@@ -1054,7 +1182,7 @@ impl Engine {
         let hidden = layout.hidden.clone();
         let visible = visible_icons(&d.icons, &hidden);
         let arrivals = visible.keys().any(|id| !layout.icons.contains_key(id));
-        let mut p = match spec.plan_layout(d.grid, &visible, layout, mode, self.store.corner) {
+        let mut p = match layout.plan(&d.displays, &visible, mode, self.store.corner) {
             Ok(p) => p,
             Err(Text::NoSpace) => {
                 // With no vacant cell an extra item must be left to Explorer. Still
@@ -1063,9 +1191,7 @@ impl Engine {
                     .into_iter()
                     .filter(|(id, _)| layout.icons.contains_key(id))
                     .collect();
-                let mut fixed = spec
-                    .plan(d.grid, &known, &layout.icons, Mode::Restore, true)?
-                    .moves;
+                let mut fixed = layout.plan(&d.displays, &known, Mode::Restore, true)?.moves;
                 d.park(&hidden, &mut fixed);
                 if self.attempts < 3 && !fixed.is_empty() {
                     d.apply(&fixed)?;
@@ -1085,7 +1211,11 @@ impl Engine {
         if self.attempts >= 3 && !p.moves.is_empty() {
             return Err(Text::MoveError);
         }
-        let moved = self.position(d, spec, &p.cells, &hidden)?;
+        let mut adjusted = layout.clone();
+        if save {
+            adjusted.reconcile(p.cells, deliberate);
+        }
+        let moved = self.position(d, &adjusted, self.store.corner)?;
         self.reflow = false;
         if save {
             let mut next = self.store.clone();
@@ -1093,11 +1223,10 @@ impl Engine {
             let region = spec.destination(self.store.corner);
             let overflow = arrivals
                 && region != Region::Nearby
-                && p.cells
+                && adjusted
+                    .icons
                     .iter()
                     .any(|(id, &p)| !layout.icons.contains_key(id) && !region.contains(spec, p));
-            let mut adjusted = layout.clone();
-            adjusted.reconcile(p.cells, deliberate);
             next.capture_edit(adjusted);
             if overflow {
                 self.say(Text::Overflow);
@@ -1286,7 +1415,7 @@ fn apply_settings_undo_redo_and_reject_too_small_grid() {
     let mut e = Engine::new(PathBuf::new(), Store::default(), true);
     let initial = e.store.settings(e.startup);
     let layout = e.store.active().unwrap().clone();
-    let mut s = initial;
+    let mut s = initial.clone();
     s.language = Language::En;
     s.protect = false;
     s.theme = crate::model::Theme::Dark;
@@ -1298,7 +1427,7 @@ fn apply_settings_undo_redo_and_reject_too_small_grid() {
     s.grid.adjust(0, -2);
     let profile = Preset {
         name: "Studio".into(),
-        settings: s,
+        settings: s.clone(),
     };
     e.add_preset(profile.clone(), true).unwrap();
     e.add_preset(profile, true).unwrap();
@@ -1445,4 +1574,92 @@ fn search_uses_visible_labels_and_czech_accents_across_filters() {
     e.manual(Action::Toggle("0-0")).unwrap();
     e.query = "pr\u{30c}i\u{301}lis".into();
     assert_eq!(e.icon_ids(), ["0-0"]);
+}
+
+#[test]
+fn display_appearance_follows_device_and_supports_undo() {
+    let mut e = Engine::new(PathBuf::new(), Store::default(), true);
+    e.preview_displays();
+    let original = e.store.settings(false);
+    let mut changed = e.store.settings(e.startup);
+    let mut accent = changed.palette(1);
+    accent.colors[1].saturation = 35;
+    accent.photo = Some(987);
+    changed.set_palette(1, accent);
+    e.manual(Action::Settings(changed)).unwrap();
+    assert_eq!(e.store.palette(0), original.style);
+    assert_eq!(e.store.palette(1), accent);
+    e.manual(Action::Undo).unwrap();
+    assert_eq!(e.store.palette(1), original.palette(1));
+    e.manual(Action::Redo).unwrap();
+    let mut saved: Store = serde_json::from_slice(&serde_json::to_vec(&e.store).unwrap()).unwrap();
+    e.displays[1].portrait = false;
+    e.displays.swap(0, 1);
+    saved.setup = Display::setup(&e.displays);
+    assert_eq!(saved.palette(0), accent);
+    assert_eq!(saved.palette(1), original.style);
+}
+#[test]
+fn secondary_grid_profiles_and_redo_keep_both_monitors_separate() {
+    let mut e = Engine::new(PathBuf::new(), Store::default(), true);
+    e.preview_displays();
+    let first = e.store.active().unwrap().clone();
+    assert_eq!(first.panel(1).icons.len(), 10);
+    e.manual(Action::Create("Dock")).unwrap();
+    let created = e.store.active().unwrap().clone();
+    assert_eq!(created.icons, first.icons);
+    assert_eq!(created.extra, first.extra);
+    e.begin_draft();
+    e.draft_step(Some((Axis::Column, Edit::Before)), 0).unwrap();
+    e.manual(Action::Apply).unwrap();
+    let changed = e.store.active().unwrap().clone();
+    assert_eq!(created.panel(0).icons, changed.panel(0).icons);
+    assert_eq!(changed.extra[0].columns, created.extra[0].columns + 1);
+    e.manual(Action::Undo).unwrap();
+    assert_eq!(e.store.active(), Some(&created));
+    e.manual(Action::Redo).unwrap();
+    assert_eq!(e.store.active(), Some(&changed));
+    e.manual(Action::Capture).unwrap();
+    assert_eq!(e.store.active().unwrap().extra, changed.extra);
+    e.manual(Action::Switch(0)).unwrap();
+    assert_eq!(e.store.active(), Some(&first));
+    e.manual(Action::Import(changed.clone())).unwrap();
+    assert_eq!(e.store.active().unwrap().icons, changed.icons);
+    assert_eq!(e.store.active().unwrap().extra, changed.extra);
+    let mut solo = Engine::new(PathBuf::new(), Store::default(), true);
+    assert_eq!(
+        solo.manual(Action::Import(changed)),
+        Err(Text::DisplayMismatch)
+    );
+    assert_eq!(solo.store.screens[RELATIVE].items.len(), 1);
+}
+
+#[test]
+fn custom_zone_after_undo_redo_and_grid_removal() {
+    let mut e = Engine::new(PathBuf::new(), Store::default(), true);
+    e.begin_region();
+    e.pick_region((18, 0));
+    e.pick_region((14, 4));
+    e.manual(Action::Region).unwrap();
+    e.begin_draft();
+    e.draft.selected = (5, 2);
+    e.draft_step(Some((Axis::Column, Edit::Before)), 0).unwrap();
+    for undo in [true, false, true] {
+        e.draft_history(undo).unwrap();
+    }
+    e.draft_step(Some((Axis::Column, Edit::Remove)), 0).unwrap();
+    e.draft_step(Some((Axis::Row, Edit::After)), 0).unwrap();
+    e.draft_step(None, -1).unwrap();
+    e.manual(Action::Apply).unwrap();
+    e.manual(Action::Undo).unwrap();
+    e.manual(Action::Redo).unwrap();
+    let grid = e.store.spec();
+    assert_eq!((grid.columns, grid.rows, grid.size), (18, 9, 44));
+    assert_eq!(
+        grid.region,
+        Some(Region::Custom {
+            start: (17, 0),
+            end: (13, 5)
+        })
+    );
 }

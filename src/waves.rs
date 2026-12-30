@@ -1,8 +1,10 @@
 use crate::{
     desktop::Grid,
+    displays::Display,
     grid::{Cell, GridSpec},
     i18n::Text,
-    model::Layout,
+    model::{Icons, Layout},
+    settings::Settings,
     style::Palette,
 };
 use serde::{Deserialize, Serialize};
@@ -57,8 +59,8 @@ impl Scene {
         for &(cell, state) in &self.cells {
             let (x, y) = s.pixel(g, cell);
             let half = g.size * g.dpi / 192;
-            let cx = (x - g.left + half) as f32 * scale_x;
-            let cy = (y - g.top + half) as f32 * scale_y;
+            let cx = (x + half) as f32 * scale_x;
+            let cy = (y + half) as f32 * scale_y;
             let r = radius as f32 * if state != 0 { 0.94 } else { 0.88 };
             let rx = (scale_x * r).max(1.0);
             let ry = (scale_y * r).max(1.0);
@@ -121,17 +123,61 @@ impl Scene {
     }
 }
 
+impl Layout {
+    // Sorted shortcuts can have a reserved cell even while they are disconnected.
+    pub fn wall_panel(&self, index: usize, live: &Icons) -> Self {
+        let mut panel = self.panel(index);
+        panel.icons.retain(|id, _| live.contains_key(id));
+        panel.pending.retain(|id| panel.icons.contains_key(id));
+        panel.moved.retain(|id| panel.icons.contains_key(id));
+        panel
+    }
+}
+impl Display {
+    fn dimensions(self) -> (i32, i32) {
+        let [left, top, right, bottom] = self.bounds;
+        ((right - left).max(1), (bottom - top).max(1))
+    }
+    fn wall_grid(self) -> Grid {
+        Grid {
+            left: self.inset.0,
+            top: self.inset.1,
+            ..self.grid
+        }
+    }
+}
+fn scenes(
+    displays: &[Display],
+    layout: &Layout,
+    live: &Icons,
+    settings: &Settings,
+) -> Result<Vec<(u64, Scene)>, Text> {
+    if displays.is_empty() || layout.extra.len() + 1 != displays.len() {
+        return Err(Text::DisplayMismatch);
+    }
+    displays
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let (x, y) = d.dimensions();
+            if i64::from(x) * i64::from(y) > 35_000_000
+                || displays[..i].iter().any(|other| other.id == d.id)
+            {
+                return Err(Text::WallpaperIssue);
+            }
+            let panel = layout.wall_panel(i, live);
+            Ok((
+                d.id,
+                Scene::new(d.wall_grid(), &panel, x, y, settings.palette(i)),
+            ))
+        })
+        .collect()
+}
 pub fn preview_size(e: &crate::engine::Engine) -> (i32, i32) {
-    if e.preview {
-        return (e.grid.width.max(1), e.grid.height.max(1));
-    }
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-    unsafe {
-        (
-            GetSystemMetrics(SM_CXSCREEN).max(1),
-            GetSystemMetrics(SM_CYSCREEN).max(1),
-        )
-    }
+    e.displays
+        .get(e.panel)
+        .map(|d| d.dimensions())
+        .unwrap_or((1, 1))
 }
 pub fn preview(
     e: &crate::engine::Engine,
@@ -141,7 +187,11 @@ pub fn preview(
     h: usize,
     demo: bool,
 ) -> Result<Vec<u32>, Text> {
-    let g = e.grid;
+    let g = e
+        .displays
+        .get(e.panel)
+        .ok_or(Text::DisplayMismatch)?
+        .wall_grid();
     let (width, height) = preview_size(e);
     let mut scene = Scene::new(g, l, width, height, palette);
     if demo {
@@ -209,7 +259,7 @@ fn bitmap(path: &Path, w: u32, h: u32, pixels: &[u32]) -> std::io::Result<()> {
     f.flush()
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Original {
     monitor: String,
     image: String,
@@ -230,22 +280,126 @@ unsafe fn take(p: PWSTR) -> ResultWin<String> {
 fn desktop() -> ResultWin<IDesktopWallpaper> {
     unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
 }
-fn monitor(w: &IDesktopWallpaper) -> ResultWin<(String, i32, i32)> {
-    unsafe {
-        for index in 0..w.GetMonitorDevicePathCount()? {
-            let name = take(w.GetMonitorDevicePathAt(index)?)?;
-            if let Ok(r) = w.GetMonitorRECT(&HSTRING::from(&name)) {
-                if r.left == 0 && r.top == 0 && r.right > 0 && r.bottom > 0 {
-                    return Ok((name, r.right, r.bottom));
-                }
-            }
-        }
-    }
-    Err(windows::core::Error::from_hresult(
-        windows::Win32::Foundation::E_FAIL,
-    ))
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Output {
+    name: String,
+    bounds: [i32; 4],
+    image: String,
 }
 
+trait WallApi {
+    fn outputs(&self) -> Result<Vec<Output>, Text>;
+    fn read(&self, name: &str) -> Result<Original, Text>;
+    fn apply(&self, name: &str, file: &Path) -> Result<(), Text>;
+    fn restore(&self, item: &Original) -> Result<(), Text>;
+    fn span(&self) -> Result<bool, Text>;
+    fn set_span(&self, on: bool) -> Result<(), Text>;
+}
+impl WallApi for IDesktopWallpaper {
+    fn outputs(&self) -> Result<Vec<Output>, Text> {
+        let err = Text::WallpaperIssue;
+        let mut outputs = Vec::new();
+        unsafe {
+            for index in 0..self.GetMonitorDevicePathCount().map_err(|_| err)? {
+                let name =
+                    take(self.GetMonitorDevicePathAt(index).map_err(|_| err)?).map_err(|_| err)?;
+                let Ok(r) = self.GetMonitorRECT(&HSTRING::from(&name)) else {
+                    continue;
+                };
+                if r.right <= r.left || r.bottom <= r.top {
+                    continue;
+                }
+                let image = wallpaper_path(self, &name).map_err(|_| err)?;
+                outputs.push(Output {
+                    name,
+                    bounds: [r.left, r.top, r.right, r.bottom],
+                    image,
+                });
+            }
+        }
+        if outputs.is_empty() {
+            return Err(err);
+        }
+        Ok(outputs)
+    }
+    fn read(&self, name: &str) -> Result<Original, Text> {
+        let prior = Original::read(self, name).map_err(|_| Text::WallpaperIssue)?;
+        if !prior.slides.is_empty() {
+            prior.items().map_err(|_| Text::WallpaperIssue)?;
+        } else if !prior.image.is_empty() && !Path::new(&prior.image).is_file() {
+            return Err(Text::WallpaperIssue);
+        }
+        Ok(prior)
+    }
+    fn apply(&self, name: &str, file: &Path) -> Result<(), Text> {
+        unsafe { self.SetWallpaper(&HSTRING::from(name), &HSTRING::from(file.as_os_str())) }
+            .map_err(|_| Text::WallpaperIssue)
+    }
+    fn restore(&self, item: &Original) -> Result<(), Text> {
+        item.restore(self).map_err(|_| Text::WallpaperIssue)
+    }
+    fn span(&self) -> Result<bool, Text> {
+        unsafe { self.GetPosition() }
+            .map(|p| p == DWPOS_SPAN)
+            .map_err(|_| Text::WallpaperIssue)
+    }
+    fn set_span(&self, on: bool) -> Result<(), Text> {
+        unsafe { self.SetPosition(if on { DWPOS_SPAN } else { DWPOS_FILL }) }
+            .map_err(|_| Text::WallpaperIssue)
+    }
+}
+
+// Windows can enumerate monitors in a different order than Explorer. Match exact
+// desktop rectangles, including negative positions, before touching any wallpaper.
+fn match_outputs<'a>(outputs: &'a [Output], displays: &[Display]) -> Result<Vec<&'a Output>, Text> {
+    if outputs.len() != displays.len() || outputs.is_empty() {
+        return Err(Text::DisplayMismatch);
+    }
+    displays
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let out = outputs
+                .iter()
+                .find(|o| o.bounds == d.bounds)
+                .ok_or(Text::DisplayMismatch)?;
+            if (outputs.len() > 1 && out.name.is_empty())
+                || outputs.iter().filter(|o| o.name == out.name).count() != 1
+                || displays[..i].iter().any(|other| other.bounds == d.bounds)
+            {
+                return Err(Text::DisplayMismatch);
+            }
+            Ok(out)
+        })
+        .collect()
+}
+pub fn probe(
+    dir: &Path,
+    displays: &[Display],
+    layout: &Layout,
+    live: &Icons,
+    settings: &Settings,
+) -> Result<(), Text> {
+    let w = desktop().map_err(|_| Text::WallpaperIssue)?;
+    let outputs = w.outputs()?;
+    let matched = match_outputs(&outputs, displays)?;
+    let frames = scenes(displays, layout, live, settings)?;
+    let mut recovery = Recovery::load(dir)?;
+    recovery.capture(&w, dir, &matched)?;
+    for (i, (_, scene)) in frames.iter().enumerate() {
+        let pixels = scene.pixels(dir, scene.width as usize, scene.height as usize)?;
+        println!(
+            "Background {}: {}x{}, {} glows, {} pixels, managed={}",
+            i + 1,
+            scene.width,
+            scene.height,
+            scene.cells.len(),
+            pixels.len(),
+            ours(dir, &matched[i].image)
+        );
+    }
+    Ok(())
+}
 impl Original {
     fn read(w: &IDesktopWallpaper, name: &str) -> ResultWin<Self> {
         unsafe {
@@ -318,16 +472,174 @@ impl Original {
     }
 }
 
-#[derive(Default)]
-pub struct Wallpaper {
-    last: Option<Scene>,
-    retry: Option<std::time::Instant>,
+#[derive(Default, Serialize, Deserialize)]
+struct Recovery {
+    monitors: Vec<Original>,
+    span: bool,
+}
+impl Recovery {
+    fn load(dir: &Path) -> Result<Self, Text> {
+        let bytes = match fs::read(original(dir)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(_) => return Err(Text::WallpaperIssue),
+        };
+        // Through 2.8.0 the file contained only the primary display.
+        serde_json::from_slice(&bytes)
+            .or_else(|_| {
+                serde_json::from_slice::<Original>(&bytes).map(|p| Self {
+                    monitors: vec![p],
+                    span: false,
+                })
+            })
+            .map_err(|_| Text::WallpaperIssue)
+    }
+    fn save(&self, dir: &Path) -> Result<(), Text> {
+        let file = original(dir);
+        if self.monitors.is_empty() {
+            if file.is_file() {
+                fs::remove_file(file).map_err(|_| Text::WriteError)?;
+            }
+            return Ok(());
+        }
+        let tmp = dir.join("waves-original.tmp");
+        let data = serde_json::to_vec(self).map_err(|_| Text::WriteError)?;
+        fs::write(&tmp, data)
+            .and_then(|_| fs::rename(tmp, file))
+            .map_err(|_| Text::WriteError)
+    }
+    fn rebind(&mut self, api: &impl WallApi, dir: &Path, outputs: &[&Output]) -> bool {
+        if let ([previous], [out]) = (&mut self.monitors[..], outputs) {
+            if previous.monitor != out.name
+                && follows_primary(
+                    &previous.monitor,
+                    &out.name,
+                    true,
+                    ours(dir, &out.image),
+                    !previous.slides.is_empty(),
+                    out.name.is_empty()
+                        && api
+                            .read(&previous.monitor)
+                            .is_ok_and(|p| ours(dir, &p.image)),
+                )
+            {
+                previous.monitor = out.name.clone();
+                return true;
+            }
+        }
+        false
+    }
+    fn capture(&mut self, api: &impl WallApi, dir: &Path, outputs: &[&Output]) -> Result<(), Text> {
+        let rebound = self.rebind(api, dir, outputs);
+        self.span |= api.span()?;
+        if self.monitors.is_empty() && outputs.iter().any(|o| ours(dir, &o.image)) {
+            return Err(Text::WallpaperIssue);
+        }
+        for out in outputs {
+            let managed = ours(dir, &out.image);
+            if self.monitors.iter().any(|p| p.monitor == out.name) {
+                if !managed && !rebound {
+                    return Err(Text::WallpaperChanged);
+                }
+                continue;
+            }
+            // Windows can mirror a managed file onto a just-connected screen.
+            // Never use our bitmap as the user's original wallpaper.
+            let prior = if managed {
+                let mut prior = self.monitors.first().ok_or(Text::WallpaperIssue)?.clone();
+                prior.monitor = out.name.clone();
+                prior
+            } else {
+                let prior = api.read(&out.name)?;
+                if prior.image != out.image {
+                    return Err(Text::WallpaperChanged);
+                }
+                prior
+            };
+            self.monitors.push(prior);
+        }
+        Ok(())
+    }
+    fn release(
+        &mut self,
+        api: &impl WallApi,
+        dir: &Path,
+        rollback: Option<&[Output]>,
+    ) -> Result<(), Text> {
+        let outputs = api.outputs()?;
+        let active: Vec<_> = outputs.iter().collect();
+        let rebound = self.rebind(api, dir, &active);
+        // A slideshow and Span are global Windows choices. Never restart them
+        // over a user's new wallpaper on any screen.
+        let manual = !rebound
+            && outputs.iter().any(|out| {
+                !ours(dir, &out.image) && rollback.is_none_or(|before| !before.contains(out))
+            });
+        if manual {
+            fs::copy(original(dir), dir.join("waves-previous.json"))
+                .map_err(|_| Text::WriteError)?;
+            for item in &mut self.monitors {
+                item.slides.clear();
+            }
+            self.span = false;
+        }
+        if self.span {
+            api.set_span(true)?;
+        }
+        if let Some(show) = self.monitors.iter().find(|p| !p.slides.is_empty()) {
+            api.restore(show)?;
+            self.monitors.clear();
+        } else {
+            for out in &outputs {
+                let known = self.monitors.iter().position(|p| p.monitor == out.name);
+                if ours(dir, &out.image) {
+                    let mut prior = self
+                        .monitors
+                        .get(known.unwrap_or(0))
+                        .ok_or(Text::WallpaperIssue)?
+                        .clone();
+                    prior.monitor = out.name.clone();
+                    api.restore(&prior)?;
+                }
+            }
+            // A disconnected display can still have our file in the Windows cache.
+            self.monitors
+                .retain(|p| !outputs.iter().any(|o| o.name == p.monitor));
+            self.span = false;
+        }
+        self.save(dir)
+    }
 }
 
+#[derive(Default)]
+pub struct Wallpaper {
+    last: Vec<(u64, Scene)>,
+    retry: Option<std::time::Instant>,
+    checked_restore: bool,
+    checked_windows: Option<std::time::Instant>,
+}
+pub fn managed_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let Some(stem) = lower
+        .strip_prefix("waves-")
+        .and_then(|s| s.strip_suffix(".bmp"))
+    else {
+        return false;
+    };
+    if matches!(stem, "0" | "1") {
+        return true;
+    }
+    stem.split_once('-').is_some_and(|(key, n)| {
+        key.len() == 16 && key.bytes().all(|c| c.is_ascii_hexdigit()) && n.parse::<u32>().is_ok()
+    })
+}
 fn ours(dir: &Path, path: &str) -> bool {
-    ["waves-0.bmp", "waves-1.bmp"]
-        .iter()
-        .any(|name| dir.join(name).to_string_lossy().eq_ignore_ascii_case(path))
+    let file = Path::new(path);
+    file.parent()
+        .is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(dir.as_os_str()))
+        && file
+            .file_name()
+            .is_some_and(|s| managed_name(&s.to_string_lossy()))
 }
 fn original(dir: &Path) -> PathBuf {
     dir.join("waves-original.json")
@@ -347,136 +659,129 @@ fn follows_primary(
         && (previous.is_empty() || current.is_empty())
         && (managed || (current.is_empty() && slideshow && old_managed))
 }
-fn single_display() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
-    unsafe { GetSystemMetrics(SM_CMONITORS) == 1 }
-}
 fn wallpaper_path(w: &IDesktopWallpaper, id: &str) -> ResultWin<String> {
     unsafe { w.GetWallpaper(&HSTRING::from(id)).and_then(|p| take(p)) }
 }
 impl Wallpaper {
     pub fn display_changed(&mut self) {
-        self.last = None;
+        self.last.clear();
         self.retry = None;
+        self.checked_restore = false;
+        self.checked_windows = None;
     }
-    pub fn update(&mut self, dir: &Path, g: Grid, l: &Layout, style: Palette) -> Result<(), Text> {
+    pub fn needs_restore(&self) -> bool {
+        !self.checked_restore
+    }
+    pub fn update(
+        &mut self,
+        dir: &Path,
+        displays: &[Display],
+        l: &Layout,
+        live: &Icons,
+        settings: &Settings,
+    ) -> Result<(), Text> {
         use std::time::{Duration, Instant};
         if self.retry.is_some_and(|t| t > Instant::now()) {
             return Err(Text::WallpaperIssue);
         }
-        if let Some(last) = &self.last {
-            if *last == Scene::new(g, l, last.width, last.height, style) {
-                return Ok(());
-            }
+        let frames = scenes(displays, l, live, settings)?;
+        if self.last == frames
+            && self
+                .checked_windows
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(12))
+        {
+            return Ok(());
         }
         self.retry = Some(Instant::now() + Duration::from_secs(8));
-        let err = Text::WallpaperIssue;
-        let w = desktop().map_err(|_| err)?;
-        let (id, x, y) = monitor(&w).map_err(|_| err)?;
-        if x as i64 * y as i64 > 35_000_000 {
-            return Err(err);
-        }
-        let mid = HSTRING::from(&id);
-        let current = unsafe { w.GetWallpaper(&mid).and_then(|p| take(p)) }.map_err(|_| err)?;
-        let backup = original(dir);
-        let mut managed = ours(dir, &current);
-        let mut rebind = None;
-        if backup.exists() {
-            let mut previous: Original =
-                serde_json::from_slice(&fs::read(&backup).map_err(|_| err)?).map_err(|_| err)?;
-            if previous.monitor != id {
-                let old_managed =
-                    wallpaper_path(&w, &previous.monitor).is_ok_and(|path| ours(dir, &path));
-                if !follows_primary(
-                    &previous.monitor,
-                    &id,
-                    single_display(),
-                    managed,
-                    !previous.slides.is_empty(),
-                    old_managed,
-                ) {
-                    return Err(err);
-                }
-                managed = true;
-                previous.monitor = id.clone();
-                rebind = Some(previous);
-            }
-        }
-        if !managed && (self.last.take().is_some() || backup.exists()) {
-            // A manual change in Windows takes precedence.
-            if backup.exists() {
-                fs::rename(&backup, dir.join("waves-previous.json"))
-                    .map_err(|_| Text::WriteError)?;
-            }
+        let api = desktop().map_err(|_| Text::WallpaperIssue)?;
+        let result = self.install(&api, dir, displays, frames);
+        if result.is_ok() || result == Err(Text::WallpaperChanged) {
             self.retry = None;
-            return Err(Text::WallpaperChanged);
         }
-        if managed && !backup.exists() {
+        result
+    }
+    fn install(
+        &mut self,
+        api: &impl WallApi,
+        dir: &Path,
+        displays: &[Display],
+        frames: Vec<(u64, Scene)>,
+    ) -> Result<(), Text> {
+        let outputs = api.outputs()?;
+        let matched = match_outputs(&outputs, displays)?;
+        let mut recovery = Recovery::load(dir)?;
+        if let Err(err) = recovery.capture(api, dir, &matched) {
+            if err == Text::WallpaperChanged && original(dir).is_file() {
+                self.last.clear();
+                recovery.release(api, dir, None)?;
+            }
             return Err(err);
         }
-        let scene = Scene::new(g, l, x, y, style);
-        let pixels = scene.pixels(dir, x as usize, y as usize)?;
-        if !managed {
-            let prior = Original::read(&w, &id).map_err(|_| err)?;
-            if !prior.slides.is_empty() {
-                prior.items().map_err(|_| err)?;
-            }
-            if prior.slides.is_empty()
-                && !prior.image.is_empty()
-                && !Path::new(&prior.image).is_file()
+        let mut changes = Vec::new();
+        for (frame, out) in frames.iter().zip(&matched) {
+            let (id, scene) = frame;
+            let prefix = format!("waves-{id:016x}-");
+            if self.last.contains(frame)
+                && ours(dir, &out.image)
+                && Path::new(&out.image)
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(&prefix))
             {
+                continue;
+            }
+            // Stage every bitmap before the first COM write. Never overwrite an
+            // active file, even if Windows mirrored it to a different display.
+            let file = (0..=outputs.len())
+                .map(|n| dir.join(format!("{prefix}{n}.bmp")))
+                .find(|f| {
+                    !outputs.iter().any(|o| {
+                        f.as_os_str()
+                            .eq_ignore_ascii_case(std::ffi::OsStr::new(&o.image))
+                    })
+                })
+                .ok_or(Text::WriteError)?;
+            let pixels = scene.pixels(dir, scene.width as usize, scene.height as usize)?;
+            bitmap(&file, scene.width as u32, scene.height as u32, &pixels)
+                .map_err(|_| Text::WriteError)?;
+            changes.push((&out.name, file));
+        }
+        if !changes.is_empty() {
+            if api.outputs()? != outputs {
+                return Err(Text::DisplayMismatch);
+            }
+            recovery.save(dir)?;
+            self.checked_restore = false;
+            let result = (|| {
+                if api.span()? {
+                    api.set_span(false)?;
+                }
+                for (id, file) in changes {
+                    api.apply(id, &file)?;
+                }
+                Ok(())
+            })();
+            if let Err(err) = result {
+                self.last.clear();
+                recovery.release(api, dir, Some(&outputs))?;
                 return Err(err);
             }
-            rebind = Some(prior);
         }
-        if let Some(prior) = rebind {
-            let data = serde_json::to_vec(&prior).map_err(|_| err)?;
-            let tmp = dir.join("waves-original.tmp");
-            fs::write(&tmp, data)
-                .and_then(|_| fs::rename(tmp, &backup))
-                .map_err(|_| Text::WriteError)?;
-        }
-        let file = dir.join(if current.ends_with("waves-0.bmp") {
-            "waves-1.bmp"
-        } else {
-            "waves-0.bmp"
-        });
-
-        bitmap(&file, x as u32, y as u32, &pixels).map_err(|_| Text::WriteError)?;
-        unsafe { w.SetWallpaper(&mid, &HSTRING::from(file.as_os_str())) }.map_err(|_| err)?;
-        self.last = Some(scene);
-        self.retry = None;
+        self.last = frames;
+        self.checked_windows = Some(std::time::Instant::now());
         Ok(())
     }
     pub fn restore(&mut self, dir: &Path) -> Result<(), Text> {
-        let path = original(dir);
-        self.retry = None;
-        self.last = None;
-        if !path.is_file() {
-            return Ok(());
+        self.display_changed();
+        let mut recovery = Recovery::load(dir)?;
+        if !recovery.monitors.is_empty() {
+            recovery.release(&desktop().map_err(|_| Text::WallpaperIssue)?, dir, None)?;
         }
-        let err = Text::WallpaperIssue;
-        let mut state: Original =
-            serde_json::from_slice(&fs::read(&path).map_err(|_| err)?).map_err(|_| err)?;
-        let w = desktop().map_err(|_| err)?;
-        if single_display() {
-            if let Ok((id, _, _)) = monitor(&w) {
-                if state.monitor != id
-                    && (state.monitor.is_empty() || id.is_empty())
-                    && wallpaper_path(&w, &id).is_ok_and(|p| ours(dir, &p))
-                {
-                    state.monitor = id;
-                }
-            }
-        }
-        let current = wallpaper_path(&w, &state.monitor).map_err(|_| err)?;
-        if ours(dir, &current) {
-            state.restore(&w).map_err(|_| err)?;
-        }
-        fs::remove_file(path).map_err(|_| Text::WriteError)?;
+        self.checked_restore = true;
         Ok(())
     }
 }
+#[cfg(test)]
+mod tests;
 #[test]
 fn follow_single_display_switch_only_when_guardian_owns_the_wallpaper() {
     assert!(follows_primary("", "panel", true, true, true, false));
@@ -495,7 +800,19 @@ fn check_wallpaper_backup() {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
     }
     let w = desktop().unwrap();
-    let (id, x, y) = monitor(&w).unwrap();
+    let outputs = w.outputs().unwrap();
+    let out = outputs
+        .iter()
+        .find(|o| o.bounds[0] == 0 && o.bounds[1] == 0)
+        .unwrap();
+    let (id, x, y) = (out.name.clone(), out.bounds[2], out.bounds[3]);
+    println!(
+        "Outputs: {:?}",
+        outputs
+            .iter()
+            .map(|o| (o.bounds, o.name.is_empty()))
+            .collect::<Vec<_>>()
+    );
     let active = unsafe { take(w.GetWallpaper(&HSTRING::from(&id)).unwrap()) }.unwrap();
     let local = Path::new(&std::env::var_os("LOCALAPPDATA").unwrap()).join("StrazcePlochy");
     println!(

@@ -31,6 +31,15 @@ macro_rules! messages {
 }
 
 messages! {
+    DisplayMismatch => "Připoj stejný počet monitorů jako v uloženém rozložení.", "Connect the same number of monitors as in the saved layout.";
+    Landscape => "Na šířku", "Landscape";
+    Portrait => "Na výšku", "Portrait";
+    Monitor => "Monitor", "Display";
+    PrimaryDisplay => "Hlavní", "Main";
+    SetupHintShort => "Automatické přepínání", "Automatic switching";
+    SetupHint => "Při otočení nebo připojení monitoru se rozložení přepne automaticky.", "Each display setup and orientation has its own profiles. Switching is automatic.";
+    SetupChanged => "Sestava obrazovek se změnila. Zkontroluj aktivní rozložení.", "Display setup changed. Check the active layout.";
+    PrimaryZone => "Nové ikony na hlavním monitoru", "New icons on the primary display";
     Title => "Strážce plochy", "Desktop Guardian";
     Overview => "Rozložení", "Layouts";
     Settings => "Nastavení", "Settings";
@@ -125,6 +134,7 @@ messages! {
     SortedOk => "Uloženo jako zařazené.", "Marked as sorted.";
     Background => "Pozadí", "Wallpaper";
     WaveTitle => "Barevné vlny", "Color waves";
+    DisplayWaveHint => "Vzhled se ukládá pro každý monitor zvlášť. Zapnutí a vypnutí platí pro všechny.", "Customize each display separately. Apply and restore affect all displays.";
     Experimental => "Experiment", "Experimental";
     WaveHelp => "Vlny nebo obrázek se září podle stavu ikon.", "Waves or a picture with highlights for each icon state.";
     WaveHint => "Přesunuté ikony čekají na zařazení nebo uložení rozložení.", "Moved icons stay highlighted until you mark them sorted or save the layout.";
@@ -138,7 +148,7 @@ messages! {
     ChoosePicture => "Vybrat obrázek", "Choose picture";
     UseWaves => "Použít vlny", "Use waves";
     ImageIssue => "Zvolte platný JPG, PNG nebo BMP do 20 MB a 100 Mpx.", "Choose a valid JPG, PNG or BMP up to 20 MB and 100 MP.";
-    ShareImage => "Soubor profilu bude obsahovat i vybraný obrázek včetně jeho metadat. Pokračovat?", "The profile will include your selected picture and its metadata. Continue?";
+    ShareImage => "Profil bude obsahovat všechny vybrané obrázky pozadí včetně metadat. Pokračovat?", "The profile will include all selected background pictures and their metadata. Continue?";
     ResetColors => "Výchozí barvy", "Reset colors";
     ApplyColors => "Uložit vzhled", "Save appearance";
     PaletteOk => "Vzhled pozadí je uložený.", "Wallpaper appearance saved.";

@@ -209,7 +209,11 @@ impl Window {
         let e = &self.app;
         let s = &e.store;
         let t = |k| s.language.get(k);
-        if id == THEME {
+        if id == DISPLAY_PICK {
+            for i in 0..e.displays.len() {
+                menu.item(DISPLAY_BASE + i as u32, &e.display_name(i), i == e.panel);
+            }
+        } else if id == THEME {
             for (i, theme) in Theme::ALL.into_iter().enumerate() {
                 menu.item(THEME_BASE + i as u32, t(theme.label()), s.theme == theme);
             }
@@ -289,7 +293,7 @@ impl Window {
     unsafe fn command(&mut self, id: u32) -> Result<(), Text> {
         let e = &mut self.app;
         match id {
-            DISPLAY_CHANGED => self.app.wallpaper.display_changed(),
+            DISPLAY_CHANGED => self.app.display_changed(),
             OPEN => open(self.hwnd),
             HOME => self.page = Page::Home,
             CANCEL => {
@@ -424,7 +428,7 @@ impl Window {
                     } else if self.page == Page::Area {
                         e.begin_region();
                     } else if self.page == Page::Colors {
-                        e.palette = e.store.style;
+                        e.palette = e.store.palette(e.panel);
                     }
                 }
             }
@@ -445,8 +449,16 @@ impl Window {
                 self.page = Page::Home;
             }
             i if i >= PICK => {
-                if self.page == Page::Grid {
-                    let [x, y, w, h] = GRID_BOX;
+                if self.page == Page::Home && e.displays.len() == 2 {
+                    let (u, v) = ((i - PICK) as i32 % WIDTH, (i - PICK) as i32 / WIDTH);
+                    for (index, [x, y, w, h]) in previews(e) {
+                        if (x..x + w).contains(&u) && (y..y + h + 30).contains(&v) {
+                            e.panel = index;
+                            e.begin_draft();
+                        }
+                    }
+                } else if self.page == Page::Grid {
+                    let [x, y, w, h] = fit_grid(GRID_BOX, e.displays.get(e.panel));
                     let dx = (i - PICK) as i32 % WIDTH - x - 10;
                     let dy = (i - PICK) as i32 / WIDTH - y - 9;
                     let spec = e.draft.spec();
@@ -455,7 +467,7 @@ impl Window {
                             (dx * spec.columns / (w - 20), dy * spec.rows / (h - 18));
                     }
                 } else if self.page == Page::Area {
-                    let [x, y, w, h] = ZONE_BOX;
+                    let [x, y, w, h] = fit_grid(ZONE_BOX, e.displays.first());
                     let dx = (i - PICK) as i32 % WIDTH - x - 10;
                     let dy = (i - PICK) as i32 / WIDTH - y - 9;
                     let s = e.store.spec();
@@ -529,7 +541,7 @@ impl Window {
                 let save = id == EXPORT_PRESET;
                 let lang = e.store.language;
                 if save
-                    && e.selected_settings().style.photo.is_some()
+                    && e.selected_settings().has_photo()
                     && !confirm(self.hwnd, lang, Text::ShareImage)
                 {
                     return Ok(());
@@ -559,7 +571,7 @@ impl Window {
             SAMPLE_FIRST..=SAMPLE_LAST => e.sample = SAMPLES[(id - SAMPLE_FIRST) as usize],
             COLORS => {
                 self.page = Page::Colors;
-                e.palette = e.store.style;
+                e.palette = e.store.palette(e.panel);
             }
             COLOR_FIRST..=COLOR_LAST => {
                 let tint = &mut e.palette.colors[(id - COLOR_FIRST) as usize];
@@ -587,7 +599,7 @@ impl Window {
             RESET_COLORS => e.palette.colors = crate::style::Palette::default().colors,
             APPLY_COLORS => {
                 let mut s = e.store.settings(e.startup);
-                s.style = e.palette;
+                s.set_palette(e.panel, e.palette);
                 e.manual(Action::Settings(s))?;
                 e.say(Text::PaletteOk);
                 e.sample = 0;
@@ -611,6 +623,15 @@ impl Window {
             PROTECT => e.change(|s| s.protect = !s.protect)?,
             i if i >= HISTORY_BASE => e.manual(Action::Previous((i - HISTORY_BASE) as usize))?,
             i if i >= PROFILE_BASE => e.manual(Action::Switch((i - PROFILE_BASE) as usize))?,
+            i if i >= DISPLAY_BASE => {
+                let index = (i - DISPLAY_BASE) as usize;
+                if index < e.displays.len() {
+                    e.panel = index;
+                    e.sample = 0;
+                    e.palette = e.store.palette(index);
+                    e.begin_draft();
+                }
+            }
             i if i >= THEME_BASE => {
                 if let Some(&theme) = Theme::ALL.get((i - THEME_BASE) as usize) {
                     e.change(|s| s.theme = theme)?;
@@ -684,7 +705,7 @@ impl Window {
                         p.hide();
                     }
                 }
-                if matches!(id, THEME | PROFILE | HISTORY) {
+                if matches!(id, THEME | PROFILE | HISTORY | DISPLAY_PICK) {
                     id = self.menu(id);
                     if id == 0 {
                         continue;
@@ -825,7 +846,10 @@ impl Window {
 }
 
 pub unsafe fn run(dir: PathBuf, arg: &str) {
-    let preview = matches!(arg, "--preview" | "--preview-en" | "--preview-settings");
+    let preview = matches!(
+        arg,
+        "--preview" | "--preview-en" | "--preview-settings" | "--preview-displays"
+    );
     let action = match arg {
         "/stop" => QUIT,
         "/remove" => UNINSTALL,
@@ -922,7 +946,10 @@ pub unsafe fn run(dir: PathBuf, arg: &str) {
     if hwnd.is_null() {
         return;
     }
-    let app = Engine::new(dir, store, preview);
+    let mut app = Engine::new(dir, store, preview);
+    if arg == "--preview-displays" {
+        app.preview_displays();
+    }
     let page = if arg == "--preview-settings" {
         Page::Settings
     } else {

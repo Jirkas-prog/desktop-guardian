@@ -44,6 +44,8 @@ pub struct MoveOrigin {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Layout {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<GridSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<GridSpec>,
     pub name: String,
@@ -64,11 +66,21 @@ impl Layout {
         self.grid.is_some_and(|spec| {
             spec.valid()
                 && (!self.icons.is_empty() || !self.hidden.is_empty())
-                && (self.icons.is_empty() || spec.validate(&self.icons))
+                && self.extra.iter().all(|s| s.valid() && s.size == spec.size)
+                && {
+                    let mut used = std::collections::BTreeSet::new();
+                    self.icons.iter().all(|(id, &p)| {
+                        !id.is_empty()
+                            && id.len() <= 32768
+                            && !id.contains('\0')
+                            && self.contains(p)
+                            && used.insert(p)
+                    })
+                }
                 && self
                     .origins
                     .iter()
-                    .all(|(id, origin)| self.moved.contains(id) && spec.contains(origin.cell))
+                    .all(|(id, origin)| self.moved.contains(id) && self.contains(origin.cell))
                 && self.moved.is_disjoint(&self.pending)
                 && self.moved.iter().all(|id| self.icons.contains_key(id))
                 && self.pending.iter().all(|id| self.icons.contains_key(id))
@@ -77,8 +89,7 @@ impl Layout {
                         && !id.is_empty()
                         && id.len() <= 32768
                         && !id.contains('\0')
-                        && (0..spec.columns).contains(&x)
-                        && (0..spec.rows).contains(&y)
+                        && self.contains((x, y))
                 })
         })
     }
@@ -150,9 +161,8 @@ impl Layout {
         Ok(changed)
     }
     pub fn edit_visibility(&mut self, id: &str) -> Result<Text, Text> {
-        let spec = self.grid.ok_or(Text::NoProfile)?;
         if let Some(&preferred) = self.hidden.get(id) {
-            let slot = spec.nearest(preferred, &self.icons)?;
+            let slot = self.nearest(preferred, &self.icons)?;
             self.hidden.remove(id);
             self.icons.insert(id.to_string(), slot);
             Ok(Text::IconShown)
@@ -173,6 +183,7 @@ impl Layout {
     pub fn new(name: String, icons: Icons) -> Self {
         Self {
             name,
+            extra: vec![],
             grid: None,
             hidden: Icons::new(),
             pending: Default::default(),
@@ -204,6 +215,10 @@ pub struct Profiles {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Store {
     #[serde(default)]
+    pub setup: String,
+    #[serde(default)]
+    pub saved_setups: BTreeMap<String, crate::displays::Memory>,
+    #[serde(default)]
     pub language: Language,
     #[serde(default)]
     pub theme: Theme,
@@ -219,12 +234,16 @@ pub struct Store {
     pub waves: bool,
     #[serde(default)]
     pub style: crate::style::Palette,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub display_styles: BTreeMap<u64, crate::style::Palette>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<Preset>,
 }
 impl Default for Store {
     fn default() -> Self {
         Self {
+            setup: String::new(),
+            saved_setups: BTreeMap::new(),
             language: Language::Cs,
             theme: Theme::Blue,
             protect: true,
@@ -235,6 +254,7 @@ impl Default for Store {
             redo: vec![],
             waves: false,
             style: Default::default(),
+            display_styles: BTreeMap::new(),
             presets: Vec::new(),
         }
     }
@@ -249,29 +269,31 @@ impl Store {
             let bytes = fs::read(data).map_err(|_| Text::ReadError)?;
             let s: Self = serde_json::from_slice(&bytes).map_err(|_| Text::ReadError)?;
             if !s.style.valid()
+                || s.display_styles.values().any(|style| !style.valid())
                 || s.presets.iter().any(|p| !p.valid())
                 || s.screens.values().any(|p| p.active >= p.items.len())
-                || s.undo.iter().chain(&s.redo).any(|p| {
-                    p.settings_step
-                        .is_some_and(|s| !s.style.valid() || !s.grid.valid())
-                        || p.active >= p.items.len()
-                        || p.items.iter().any(|l| !l.valid())
+                || s.saved_setups.contains_key(&s.setup)
+                || s.saved_setups.iter().any(|(key, m)| {
+                    key.is_empty()
+                        || !crate::displays::valid_memory(
+                            &m.profiles,
+                            &m.history,
+                            &m.undo,
+                            &m.redo,
+                            key.split('+').count(),
+                        )
                 })
             {
                 return Err(Text::ReadError);
             }
             if let Some(group) = s.screens.get(RELATIVE) {
-                if group
-                    .items
-                    .iter()
-                    .chain(
-                        s.history
-                            .iter()
-                            .filter(|(k, _)| k == RELATIVE)
-                            .map(|p| &p.1),
-                    )
-                    .any(|l| !l.valid())
-                {
+                if !crate::displays::valid_memory(
+                    group,
+                    &s.history,
+                    &s.undo,
+                    &s.redo,
+                    s.setup.split('+').count(),
+                ) {
                     return Err(Text::ReadError);
                 }
             }
@@ -333,7 +355,7 @@ impl Store {
             .screens
             .insert(RELATIVE.into(), target)
             .ok_or(Text::NoProfile)?;
-        prior.settings_step = settings.map(|_| current);
+        prior.settings_step = settings.as_ref().map(|_| current);
         dest.push(prior);
         Ok(settings)
     }
@@ -443,7 +465,7 @@ struct Exchange {
 
 pub fn export_layout(path: &Path, layout: &Layout) -> Result<(), Text> {
     let file = Exchange {
-        desktop_guardian: 1,
+        desktop_guardian: if layout.extra.is_empty() { 1 } else { 2 },
         layout: layout.clone(),
     };
     let bytes = serde_json::to_vec_pretty(&file).map_err(|_| Text::FileError)?;
@@ -477,13 +499,13 @@ pub(crate) fn write_exchange(path: &Path, bytes: &[u8]) -> Result<(), Text> {
                     "desktop-guardian.json.bak",
                     "waves-original.json",
                     "waves-previous.json",
-                    "waves-0.bmp",
-                    "waves-1.bmp",
+                    "waves-original.tmp",
                     "rozlozeni.xml",
                     "rozlozeni.xml.bak",
                 ]
                 .iter()
                 .any(|name| n.eq_ignore_ascii_case(name))
+                    || crate::waves::managed_name(&n.to_string_lossy())
             })
         {
             return Err(Text::FileError);
@@ -521,7 +543,7 @@ pub fn import_layout(path: &Path) -> Result<Layout, Text> {
     }
     let file: Exchange = serde_json::from_slice(&bytes).map_err(|_| Text::ImportError)?;
     let layout = file.layout;
-    if file.desktop_guardian != 1
+    if file.desktop_guardian != if layout.extra.is_empty() { 1 } else { 2 }
         || !layout.valid()
         || layout.name.chars().count() > 64
         || layout.name.chars().any(char::is_control)
@@ -588,6 +610,7 @@ fn import(xml: &str) -> Result<Store, Text> {
                 self.key,
                 Layout {
                     name: String::new(),
+                    extra: vec![],
                     grid: None,
                     hidden: Icons::new(),
                     pending: Default::default(),

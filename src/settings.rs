@@ -2,13 +2,14 @@ use crate::{
     grid::GridSpec,
     i18n::{Language, Text},
     model::{write_exchange, Icons, Layout, Store, Theme},
+    style::Palette,
 };
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::Path};
 
-pub const MAX_FILE: usize = 28 * 1024 * 1024;
+pub const MAX_FILE: usize = 56 * 1024 * 1024;
 /// Portable user choices. Never include a startup command, wallpaper path or icon identifiers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     pub language: Language,
@@ -17,7 +18,9 @@ pub struct Settings {
     pub corner: bool,
     pub start_at_sign_in: bool,
     pub waves: bool,
-    pub style: crate::style::Palette,
+    pub style: Palette,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_styles: Vec<Palette>,
     pub grid: GridSpec,
 }
 
@@ -35,6 +38,31 @@ struct File {
     profile: Preset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image_base64: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extra_images: Vec<Option<String>>,
+}
+
+impl Settings {
+    pub fn valid(&self) -> bool {
+        self.grid.valid() && self.style.valid() && self.extra_styles.iter().all(|s| s.valid())
+    }
+    pub fn has_photo(&self) -> bool {
+        self.style.photo.is_some() || self.extra_styles.iter().any(|s| s.photo.is_some())
+    }
+    pub fn palette(&self, index: usize) -> Palette {
+        index
+            .checked_sub(1)
+            .and_then(|i| self.extra_styles.get(i))
+            .copied()
+            .unwrap_or(self.style)
+    }
+    pub fn set_palette(&mut self, index: usize, style: Palette) {
+        if index == 0 {
+            self.style = style;
+        } else if let Some(slot) = self.extra_styles.get_mut(index - 1) {
+            *slot = style;
+        }
+    }
 }
 
 impl Preset {
@@ -42,8 +70,7 @@ impl Preset {
         !self.name.trim().is_empty()
             && self.name.chars().count() <= 64
             && !self.name.chars().any(char::is_control)
-            && self.settings.grid.valid()
-            && self.settings.style.valid()
+            && self.settings.valid()
     }
     pub fn export(&self, path: &Path, dir: &Path) -> Result<(), Text> {
         if !self.valid() {
@@ -57,10 +84,25 @@ impl Preset {
             .take()
             .map(|id| crate::style::pack(dir, id))
             .transpose()?;
+        let mut extra_images = Vec::new();
+        let mut total = image_base64.as_ref().map_or(0, String::len);
+        for style in &mut profile.settings.extra_styles {
+            let image = style
+                .photo
+                .take()
+                .map(|id| crate::style::pack(dir, id))
+                .transpose()?;
+            total += image.as_ref().map_or(0, String::len);
+            if total > MAX_FILE {
+                return Err(Text::FileError);
+            }
+            extra_images.push(image);
+        }
         let bytes = serde_json::to_vec_pretty(&File {
-            desktop_guardian_settings: 1,
+            desktop_guardian_settings: if extra_images.is_empty() { 1 } else { 2 },
             profile,
             image_base64,
+            extra_images,
         })
         .map_err(|_| Text::FileError)?;
         write_exchange(path, &bytes)
@@ -76,8 +118,9 @@ impl Preset {
             return Err(Text::BadPreset);
         }
         let mut file: File = serde_json::from_slice(&bytes).map_err(|_| Text::BadPreset)?;
-        if file.desktop_guardian_settings != 1
-            || file.profile.settings.style.photo.is_some()
+        if file.desktop_guardian_settings != if file.extra_images.is_empty() { 1 } else { 2 }
+            || file.extra_images.len() != file.profile.settings.extra_styles.len()
+            || file.profile.settings.has_photo()
             || !file.profile.valid()
         {
             return Err(Text::BadPreset);
@@ -86,11 +129,42 @@ impl Preset {
             .image_base64
             .map(|s| crate::style::unpack(dir, &s))
             .transpose()?;
+        for (style, image) in file
+            .profile
+            .settings
+            .extra_styles
+            .iter_mut()
+            .zip(file.extra_images)
+        {
+            style.photo = image.map(|s| crate::style::unpack(dir, &s)).transpose()?;
+        }
         Ok(file.profile)
     }
 }
 
 impl Store {
+    // Match local choices by device, but exchange only the display order.
+    fn display_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.setup
+            .split('+')
+            .filter_map(|key| u64::from_str_radix(key.get(..16)?, 16).ok())
+    }
+    pub fn palette(&self, index: usize) -> Palette {
+        self.display_ids()
+            .nth(index)
+            .and_then(|id| self.display_styles.get(&id))
+            .copied()
+            .unwrap_or(self.style)
+    }
+    pub fn apply_styles(&mut self, s: &Settings) {
+        let ids: Vec<_> = self.display_ids().collect();
+        if ids.is_empty() {
+            self.style = s.style;
+        }
+        for (i, id) in ids.into_iter().enumerate() {
+            self.display_styles.insert(id, s.palette(i));
+        }
+    }
     pub fn settings(&self, start_at_sign_in: bool) -> Settings {
         Settings {
             language: self.language,
@@ -98,7 +172,12 @@ impl Store {
             protect: self.protect,
             corner: self.corner,
             start_at_sign_in,
-            style: self.style,
+            style: self.palette(0),
+            extra_styles: self
+                .display_ids()
+                .skip(1)
+                .map(|id| self.display_styles.get(&id).copied().unwrap_or(self.style))
+                .collect(),
             waves: self.waves,
             grid: self.spec(),
         }
@@ -139,13 +218,14 @@ impl Layout {
         if !s.valid() {
             return Err(Text::BadPreset);
         }
-        if self.icons.len() > (s.columns * s.rows) as usize {
+        let panel = self.panel(0);
+        if panel.icons.len() > (s.columns * s.rows) as usize {
             return Err(Text::NoSpace);
         }
-        let mut changed = self.clone();
+        let mut changed = panel.clone();
         let mut cells = Icons::new();
         let mut displaced = vec![];
-        for (id, &(x, y)) in &self.icons {
+        for (id, &(x, y)) in &panel.icons {
             if x < s.columns && y < s.rows {
                 cells.insert(id.clone(), (x, y));
             } else {
@@ -164,10 +244,11 @@ impl Layout {
             *y = (*y).min(s.rows - 1);
         }
         changed.grid = Some(s);
-        if !changed.valid() {
-            return Err(Text::BadPreset);
-        }
-        Ok(changed)
+        let mut layout = self.clone();
+        layout
+            .replace_panel(0, &changed)
+            .map_err(|_| Text::BadPreset)?;
+        Ok(layout)
     }
 }
 
@@ -228,6 +309,15 @@ mod tests {
             fs::write(&file, bad).unwrap();
             assert_eq!(Preset::import(&file, &other), Err(Text::BadPreset));
         }
+        let mut dual = preset.clone();
+        let second = Palette {
+            photo: Some(crate::style::choose(&root, Path::new("docs/colors.png")).unwrap()),
+            ..Palette::default()
+        };
+        dual.settings.extra_styles.push(second);
+        dual.export(&file, &root).unwrap();
+        assert_eq!(Preset::import(&file, &other).unwrap(), dual);
+        assert!(!fs::read_to_string(&file).unwrap().contains("photo"));
         fs::write(&file, b"BMbroken").unwrap();
         assert_eq!(crate::style::choose(&root, &file), Err(Text::ImageIssue));
         assert_eq!(crate::style::unpack(&root, "YWJj"), Err(Text::ImageIssue));

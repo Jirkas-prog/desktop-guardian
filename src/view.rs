@@ -91,6 +91,21 @@ pub const USE_WAVES: u32 = 101;
 pub const RESET_COLORS: u32 = 102;
 pub const APPLY_COLORS: u32 = 103;
 pub const MOVED: u32 = 104;
+pub const DISPLAY_PICK: u32 = 112;
+pub const DISPLAY_BASE: u32 = 600;
+fn address(cell: crate::grid::Cell, multi: bool) -> String {
+    let (x, y) = crate::displays::local(cell);
+    if multi {
+        format!(
+            "M{} · {} × {}",
+            crate::displays::monitor(cell) + 1,
+            x + 1,
+            y + 1
+        )
+    } else {
+        format!("{} · {}", x + 1, y + 1)
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Home,
@@ -107,6 +122,72 @@ pub enum Page {
 
 type Color = u32;
 type Area = [i32; 4];
+
+#[test]
+fn display_selector_and_maps_fit_both_languages_and_scales() {
+    let mut e = Engine::new(Default::default(), Default::default(), true);
+    e.preview_displays();
+    for language in [Language::Cs, Language::En] {
+        e.store.language = language;
+        for dpi in [96, 120, 144, 168, 192, 216] {
+            let frame = Frame::compose(&e, Page::Home, dpi);
+            let pick = frame.buttons.iter().find(|b| b.id == DISPLAY_PICK).unwrap();
+            assert!(pick.caption.contains(language.get(Portrait)));
+            let waves = Frame::compose(&e, Page::Waves, dpi);
+            assert!(waves
+                .buttons
+                .iter()
+                .any(|b| b.id == DISPLAY_PICK && b.caption == pick.caption));
+            assert!(waves
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Bitmap(_, _, w, h) if w<h)));
+            let maps = previews(&e);
+            let [x, y, w, h] = maps[1].1;
+            assert!(w < h && maps[0].1[0] + maps[0].1[2] < x);
+            assert!(px(y, dpi) > px(pick.area[1] + pick.area[3], dpi));
+            assert!(px(x + w, dpi) <= px(428, dpi));
+            assert!(px(y + h, dpi) <= px(332, dpi));
+        }
+    }
+}
+
+pub fn fit_grid(area: Area, display: Option<&crate::displays::Display>) -> Area {
+    let Some(d) = display.filter(|d| d.portrait) else {
+        return area;
+    };
+    let [x, y, w, h] = area;
+    let width = (h * d.grid.width / d.grid.height.max(1)).clamp(74, w);
+    [x + (w - width) / 2, y, width, h]
+}
+
+// Use the very same rectangles for drawing and hit testing.
+pub fn previews(e: &Engine) -> Vec<(usize, Area)> {
+    let area = [50, 155, 378, 177];
+    if e.displays.len() != 2 {
+        return vec![(e.panel, fit_grid(area, e.displays.get(e.panel)))];
+    }
+    let aspect = |index: usize| {
+        let g = e.displays[index].grid;
+        (g.width as f64 / g.height.max(1) as f64).clamp(0.5, 2.4)
+    };
+    let h = (356.0 / (aspect(0) + aspect(1))).min(137.0);
+    let widths = [
+        (h * aspect(0)).round() as i32,
+        (h * aspect(1)).round() as i32,
+    ];
+    let mut order = [0, 1];
+    order.sort_by_key(|&i| (e.displays[i].grid.left, e.displays[i].grid.top));
+    let mut x = 50 + (378 - widths.iter().sum::<i32>() - 18) / 2;
+    order
+        .into_iter()
+        .map(|i| {
+            let rect = [x, 162 + (137 - h as i32) / 2, widths[i], h as i32];
+            x += widths[i] + 18;
+            (i, rect)
+        })
+        .collect()
+}
 #[derive(Clone, Copy)]
 struct Palette {
     bg: Color,
@@ -271,6 +352,9 @@ impl Frame {
             .min((spec.size / 5).clamp(5, 15))
             .max(2);
         for (id, &(col, row)) in cells {
+            if !spec.contains((col, row)) {
+                continue;
+            }
             let (u, v) = point(col, row);
             self.fill(
                 [u - side / 2, v - side / 2, side, side],
@@ -295,8 +379,14 @@ impl Frame {
             650,
             p.ink,
         );
-        let Some(l) = e.store.active() else { return };
-        let palette = if edit { e.palette } else { e.store.style };
+        let Some(ref l) = e.store.active().map(|l| l.wall_panel(e.panel, &e.live)) else {
+            return;
+        };
+        let palette = if edit {
+            e.palette
+        } else {
+            e.store.palette(e.panel)
+        };
         let mut area = if edit {
             [49, 161, 282, 173]
         } else {
@@ -318,6 +408,15 @@ impl Frame {
         }
         let labels = [SortedLegend, MovedLegend, PendingLegend];
         if edit {
+            if e.displays.len() > 1 {
+                self.label(
+                    [350, 110, 220, 40],
+                    e.display_name(e.panel),
+                    14,
+                    600,
+                    p.link,
+                );
+            }
             self.right([194, 110, 137, 40], t(Demo), 14, p.link);
             self.right([552, 110, 181, 40], t(Saturation), 14, p.muted);
             for (i, key) in labels.into_iter().enumerate() {
@@ -398,16 +497,25 @@ impl Frame {
                 14,
                 p.link,
             );
-            self.right(
-                [485, 110, 248, 40],
-                t(if palette.photo.is_some() {
-                    Picture
-                } else {
-                    Experimental
-                }),
-                14,
-                p.muted,
-            );
+            if e.displays.len() > 1 {
+                self.button(
+                    DISPLAY_PICK,
+                    [477, 107, 256, 40],
+                    e.display_name(e.panel),
+                    Style::Select,
+                );
+            } else {
+                self.right(
+                    [485, 110, 248, 40],
+                    t(if palette.photo.is_some() {
+                        Picture
+                    } else {
+                        Experimental
+                    }),
+                    14,
+                    p.muted,
+                );
+            }
             let fresh = l.pending.len();
             let moved = l.moved.len();
             let counts = [l.icons.len() - fresh - moved, moved, fresh];
@@ -452,7 +560,8 @@ impl Frame {
                 }),
                 Style::Primary,
             );
-            let free = (e.store.spec().columns * e.store.spec().rows) as usize - l.icons.len();
+            let spec = l.grid.unwrap_or_default();
+            let free = ((spec.columns * spec.rows) as usize).saturating_sub(l.icons.len());
             for (i, n) in SAMPLES.into_iter().enumerate() {
                 let (x, width) = if i == 0 {
                     (49, 137)
@@ -556,11 +665,16 @@ impl Frame {
                 Background,
                 format!(
                     "{}   ·   {}",
-                    t(if s.style.photo.is_some() {
-                        Picture
+                    if !s.extra_styles.is_empty() {
+                        format!("{} × {}", t(Monitor), s.extra_styles.len() + 1)
                     } else {
-                        WaveTitle
-                    }),
+                        t(if s.style.photo.is_some() {
+                            Picture
+                        } else {
+                            WaveTitle
+                        })
+                        .to_string()
+                    },
                     state(s.waves)
                 ),
             ),
@@ -571,7 +685,7 @@ impl Frame {
             self.right([551, y, 183, 33], val, 14, p.ink);
             self.fill([368, y + 33, 366, 1], 0, p.line);
         }
-        for (i, c) in s.style.colors.into_iter().enumerate() {
+        for (i, c) in s.palette(e.panel).colors.into_iter().enumerate() {
             let x = 370 + 126 * i as i32;
             self.fill([x, 412, 16, 16], 8, c.color());
             self.label(
@@ -588,7 +702,7 @@ impl Frame {
         let mut f = Self {
             scale,
             grid_error: None,
-            colors: e.store.style.colors.map(|c| c.color()),
+            colors: e.store.palette(e.panel).colors.map(|c| c.color()),
             p,
             items: vec![],
             buttons: vec![],
@@ -643,24 +757,70 @@ impl Frame {
             Page::Home => {
                 f.panel([28, 98, 422, 356]);
                 f.panel([468, 98, 288, 356]);
-                let current = e.store.active();
-                f.label([50, 114, 260, 34], t(Preview), 18, 600, p.ink);
+                let panel = e.store.active().map(|l| l.panel(e.panel));
+                let current = panel.as_ref();
+                if e.displays.len() > 1 {
+                    f.button(
+                        DISPLAY_PICK,
+                        [50, 109, 250, 39],
+                        e.display_name(e.panel),
+                        Style::Select,
+                    );
+                } else {
+                    f.label([50, 114, 260, 34], e.display_name(e.panel), 18, 600, p.ink);
+                }
                 let profile = current.map(|l| l.title(lang)).unwrap_or("—");
                 if let Some(layout) = current {
-                    let spec = e.store.spec();
+                    let spec = layout.grid.unwrap_or_default();
                     f.right(
                         [313, 114, 115, 34],
                         lang.icons(layout.icons.len()),
                         14,
                         p.muted,
                     );
-                    f.map(
-                        [50, 155, 378, 177],
-                        spec,
-                        layout,
-                        Some(spec.destination(e.store.corner)),
-                        None,
-                    );
+                    if e.displays.len() == 2 && e.store.active().is_some_and(|l| l.extra.len() == 1)
+                    {
+                        let full = e.store.active().unwrap();
+                        for (i, area) in previews(e) {
+                            let [x, y, w, h] = area;
+                            let display = full.panel(i);
+                            let s = display.grid.unwrap_or_default();
+                            let selected = e.panel == i;
+                            if selected {
+                                f.fill([x - 4, y - 4, w + 8, h + 8], 14, p.link);
+                            }
+                            f.colors = e.store.palette(i).colors.map(|c| c.color());
+                            f.map(
+                                area,
+                                s,
+                                &display,
+                                (i == 0).then(|| s.destination(e.store.corner)),
+                                None,
+                            );
+                            f.colors = e.store.palette(e.panel).colors.map(|c| c.color());
+                            let label = if i == 0 {
+                                format!("1  ·  {}", t(PrimaryDisplay))
+                            } else {
+                                "2".into()
+                            };
+                            f.items.push(Item::Label(
+                                [x - 5, y + h + 5, w + 10, 25],
+                                label,
+                                13,
+                                600,
+                                if selected { p.link } else { p.muted },
+                                DT_CENTER,
+                            ));
+                        }
+                    } else {
+                        f.map(
+                            previews(e)[0].1,
+                            spec,
+                            layout,
+                            (e.panel == 0).then(|| spec.destination(e.store.corner)),
+                            None,
+                        );
+                    }
                     f.label(
                         [50, 338, 140, 38],
                         format!("{} × {}   ·   {} px", spec.columns, spec.rows, spec.size),
@@ -703,11 +863,27 @@ impl Frame {
             Page::Grid => {
                 let spec = e.draft.spec();
                 f.panel([28, 98, 728, 356]);
-                f.label([49, 109, 245, 40], t(GridSetup), 19, 650, p.ink);
+                f.label(
+                    [49, 109, 245, 40],
+                    if e.displays.len() > 1 {
+                        e.display_name(e.panel)
+                    } else {
+                        t(GridSetup).to_string()
+                    },
+                    18,
+                    650,
+                    p.ink,
+                );
                 f.right([277, 109, 456, 40], t(GridPick), 14, p.muted);
                 let (x, y) = e.draft.selected;
                 let cells = &e.draft.layout.icons;
-                f.map(GRID_BOX, spec, &e.draft.layout, None, Some((x, y)));
+                f.map(
+                    fit_grid(GRID_BOX, e.displays.get(e.panel)),
+                    spec,
+                    &e.draft.layout,
+                    None,
+                    Some((x, y)),
+                );
                 let label = cells
                     .iter()
                     .find(|(_, cell)| **cell == (x, y))
@@ -750,7 +926,10 @@ impl Frame {
                     f.button(after, [530, top + 36, 91, 40], t(b), Style::Normal);
                     f.button(remove, [628, top + 36, 105, 40], t(Remove), Style::Quiet);
                 }
-                if spec.effective_size(e.grid) != Ok(spec.size) {
+                if e.displays
+                    .get(e.panel)
+                    .is_none_or(|d| spec.effective_size(d.grid) != Ok(spec.size))
+                {
                     f.grid_error = Some(TooDense);
                 }
                 f.button(CANCEL, [432, 386, 100, 42], t(Cancel), Style::Normal);
@@ -792,7 +971,14 @@ impl Frame {
                 if let Some(layout) = e.store.active() {
                     let spec = e.store.spec();
                     let zone = e.region;
-                    f.map(ZONE_BOX, spec, layout, Some(zone), None);
+                    f.colors = e.store.palette(0).colors.map(|c| c.color());
+                    f.map(
+                        fit_grid(ZONE_BOX, e.displays.first()),
+                        spec,
+                        layout,
+                        Some(zone),
+                        None,
+                    );
                     if let Some(((a, b), (c, d))) = zone.bounds(spec) {
                         let w = (a - c).abs() + 1;
                         let h = (b - d).abs() + 1;
@@ -942,21 +1128,29 @@ impl Frame {
                     f.fill(
                         [51, y + 19, 11, 11],
                         3,
-                        if off { p.line } else { f.colors[state] },
+                        if off {
+                            p.line
+                        } else {
+                            let panel = layout
+                                .and_then(|l| l.icons.get(*id))
+                                .map_or(0, |cell| crate::displays::monitor(*cell));
+                            e.store.palette(panel).colors[state].color()
+                        },
                     );
 
+                    let multi = e.displays.len() > 1;
                     let info = if off {
                         t(Hidden).to_string()
                     } else if let Some((col, row)) = e.store.active().and_then(|l| l.icons.get(*id))
                     {
-                        format!("{} · {}", col + 1, row + 1)
+                        address((*col, *row), multi)
                     } else {
                         String::new()
                     };
                     if unsorted {
                         let origin = layout.and_then(|l| l.origins.get(*id));
                         let desc = if let Some(o) = origin {
-                            format!("{} · {}   →   {}", o.cell.0 + 1, o.cell.1 + 1, info)
+                            format!("{}   →   {}", address(o.cell, multi), info)
                         } else if state == 1 {
                             format!("{}    ·    {}", info, t(OldPosition))
                         } else {
@@ -985,8 +1179,8 @@ impl Frame {
                             Style::Quiet,
                         );
                     } else {
-                        f.label([77, y + 3, 382, 42], e.name(id), 15, 550, p.ink);
-                        f.right([464, y + 3, 103, 42], info, 14, p.muted);
+                        f.label([77, y + 3, 351, 42], e.name(id), 15, 550, p.ink);
+                        f.right([430, y + 3, 137, 42], info, 14, p.muted);
                     }
                     f.button(
                         FIRST_ICON + i as u32,
@@ -1177,13 +1371,24 @@ impl Frame {
         } else if page != Page::Icons {
             let s = if page == Page::Grid {
                 e.draft.spec()
+            } else if page == Page::Colors {
+                e.store
+                    .active()
+                    .and_then(|l| l.spec_at(e.panel))
+                    .unwrap_or_default()
             } else {
                 e.store.spec()
             };
             let profile = e.store.active().map(|l| l.title(lang)).unwrap_or("—");
             f.right(
                 [310, 474, 422, 37],
-                format!("{}    ·    {} × {}", profile, s.columns, s.rows),
+                if page == Page::Area && e.displays.len() > 1 {
+                    t(PrimaryZone).to_string()
+                } else if page == Page::Home && e.displays.len() > 1 {
+                    format!("{}   ·   {}", profile, t(SetupHintShort))
+                } else {
+                    format!("{}    ·    {} × {}", profile, s.columns, s.rows)
+                },
                 15,
                 p.muted,
             );
@@ -1212,6 +1417,8 @@ impl Frame {
             PresetHint
         } else if page == Page::Waves && e.sample > 0 {
             SampleHint
+        } else if page == Page::Waves && e.displays.len() > 1 {
+            DisplayWaveHint
         } else if page == Page::Waves {
             WaveHint
         } else if page == Page::Icons {
@@ -1234,6 +1441,8 @@ impl Frame {
             AutoSize
         } else if page == Page::Settings {
             TrayHint
+        } else if page == Page::Home && e.store.protect {
+            SetupHint
         } else if e.store.protect {
             Hint
         } else {
@@ -1617,7 +1826,7 @@ pub unsafe fn refresh(hwnd: HWND, e: &Engine, page: Page, dpi: i32) {
         hwnd,
         frame,
         e.store.language.get(Title),
-        (HOME..EDIT).chain([UPDATE]).chain(GRID..=CLEAR_QUERY),
+        (HOME..EDIT).chain([UPDATE]).chain(GRID..=DISPLAY_PICK),
     );
     let mut search = GetDlgItem(hwnd, SEARCH as i32);
     if page == Page::Icons {

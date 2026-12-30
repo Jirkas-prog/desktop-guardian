@@ -16,6 +16,22 @@ The first launch uses Czech. Select the **upper-right tab** and choose **English
 2. Turn on **Show desktop icons** and turn off **Auto arrange icons**.
 3. Open **Layouts** and check the preview. On first launch the app uses the matching saved layout from the previous release, or measures the current desktop if there is no match.
 
+## Rotate or connect a display
+
+Desktop Guardian 2.8 switches automatically between a laptop in landscape, the same laptop in portrait and a desktop extended to another monitor. Rotating either display in a pair gives you another arrangement. Changing the resolution, scaling or position of a monitor keeps the same arrangement. Windows treats a duplicated desktop as one workspace.
+
+1. Select **Update layout** on the laptop to accept its current arrangement.
+2. Connect the other display and choose **Extend** in Windows, or rotate a display. Wait for Explorer to finish rearranging the desktop. On the first visit, Desktop Guardian uses the positions it sees. The previous setup stays in the library.
+3. Open **Layouts** and click a screen in the preview or choose it from the display menu. **1** is always the primary screen. The icon count and grid dimensions refer to the selected screen. Open **Grid** to change its rows or columns.
+4. Drag icons between screens on the Windows desktop. Choose **Update layout** to mark the icons on both screens as sorted. Use **New profile** to keep an alternative arrangement for this setup.
+5. Disconnect and reconnect the second display. The app restores the active profile for each setup. History, Undo and Redo follow that setup, including after a restart.
+
+![Two screens with a separate grid on the portrait display](displays.png)
+
+In **Icons**, M1 and M2 identify the screen before the column and row. Windows uses one icon size across the desktop. The new icon zone uses the primary display. [Color waves](#give-each-display-its-own-background) work separately on each display. If the primary grid fills up, the next icon can use a free cell on the other display.
+
+When upgrading with a second display connected, Desktop Guardian keeps the previous single-screen profiles, history and undo steps for the primary display on its own. It creates a separate profile for the connected pair.
+
 ## Choose your grid
 
 Click a cell on the **Grid** map or use the arrow keys. The highlighted cross marks the selected column and row. The line under the map shows the coordinates and the name of the icon at that spot.
@@ -31,7 +47,7 @@ Try several changes in the preview. Use **Undo** and **Redo** to step through th
 
 ![An example grid with 18 columns, 9 rows and an icon size of 44](grid.png)
 
-Each icon occupies a cell on the primary display. For example, an icon in the third column and second row keeps that address when you change resolution. Desktop Guardian recalculates the pixel coordinates within the available work area, taking account of the taskbar and display scaling.
+Each icon occupies a cell on its own display. For example, an icon in the third column and second row keeps that address when you change resolution. Desktop Guardian recalculates the pixel coordinates within the available work area, taking account of the taskbar and display scaling.
 
 - **Move an icon** by dragging it on the desktop. It snaps to the nearest free cell and keeps the **Moved** status until you accept it. An occupied cell stays with its current icon.
 - **Adjust the icon size** in steps of four. Windows applies display scaling. If a smaller screen cannot fit your preferred size, Desktop Guardian temporarily reduces it where possible. If even the smallest size cannot fit, use fewer rows or columns.
@@ -68,7 +84,16 @@ Open **Settings → Color waves** or **Zone → Wallpaper**. The preview starts 
 | Orange | **Moved** | The app remembers the new cell across restarts. The highlight stays until you accept it. |
 | Red | **New** | A newly detected shortcut stays red until you drag it to another cell or accept it. |
 
-Open **Icons → New** or **Icons → Moved** and choose **Mark sorted** next to one icon. **Mark all sorted** on the wallpaper page accepts both groups. **Layouts → Update layout** saves the whole arrangement and clears both groups. Changes in screen resolution alone do not mark icons as moved.
+Open **Icons → New** or **Icons → Moved** and choose **Mark sorted** next to one icon. **Mark all sorted** on the wallpaper page accepts both groups on the selected screen. **Layouts → Update layout** saves the whole arrangement and clears both groups. Changes in screen resolution alone do not mark icons as moved.
+
+### Give each display its own background
+
+1. Set Windows to **Extend** with **Win+P**. In **Settings → Color waves**, open the display menu above the color key. Display 1 is the primary screen.
+2. Choose a screen and check **Current**. The preview uses its full dimensions and shows only icons present there. An empty screen has no highlights. Drag a shortcut to the other monitor and its highlight follows it.
+3. Open **Colors and picture** and save the appearance for this display. Return to the display menu and repeat for the other screen. For example, keep waves on the laptop and choose a photo on the external display.
+4. **Apply wallpaper** and **Restore wallpaper** work across all connected displays. The pictures, colors and saturation stay with each monitor when you rotate it or change the primary display. The icon layout still follows the particular setup and orientation.
+
+![A portrait monitor selected in Color waves, with its own preview and counts](display-waves.png)
 
 ### Choose colors and a picture
 
@@ -76,10 +101,10 @@ Open **Icons → New** or **Icons → Moved** and choose **Mark sorted** next to
 
 1. Select **Colors and picture**. The three spots in this simulation show sorted, moved and new icons from left to right.
 2. Select a color swatch to open the Windows color picker. Adjust saturation with **−** and **+** in five percentage point steps. At 0% the tint is gray. **Reset colors** restores the three defaults.
-3. Choose **Choose picture** to use a JPG, PNG or BMP up to 20 MB and 100 megapixels. The app crops from the center to fill the primary screen. It keeps a local copy so you can move the source file later. Choose **Use waves** to return to the generated background.
+3. Choose **Choose picture** to use a JPG, PNG or BMP up to 20 MB and 100 megapixels. The app crops from the center to fill the selected screen. It keeps a local copy so you can move the source file later. Choose **Use waves** to return to the generated background.
 4. Choose **Save appearance**. If the wallpaper is active, it updates immediately. Otherwise select **Apply wallpaper** to enable it. Desktop Guardian records the original Windows wallpaper or slideshow first.
 
-The wallpaper updates after changes to the layout or colors. Select **Restore wallpaper** to turn it off. A normal exit or a switch to protection only restores the original background. Reopening the full app reapplies the effect if it is still enabled. Windows may resume a slideshow at a different image.
+The wallpaper updates after changes to the layout or colors. Select **Restore wallpaper** to turn it off. A normal exit or a switch to protection only restores the original background. Reopening the full app reapplies the effect if it is still enabled. Windows may resume a slideshow at a different image. If you choose a new wallpaper in Windows while waves are active, Desktop Guardian turns waves off when it detects the change and leaves your new picture in place.
 
 ## Review and reverse moves
 
@@ -145,13 +170,13 @@ Each profile stores its own grid, placement zone, sorting status, icon positions
 
 **Export** saves the active profile, its grid, preferred icon size, placement zone, saved cells, sorting status and hidden items in a JSON file. Select **Layouts → Export**, choose a folder and file name, and select **Save**. Store the file somewhere private because icon identifiers can include full local paths.
 
-**Import** adds a profile. Choose **Layouts → Import**, select a JSON file exported by Desktop Guardian, and open it. The app selects the imported profile and gives it a unique name when needed. Your current profiles stay available. Language and appearance settings stay unchanged.
+**Import** adds a profile. Choose **Layouts → Import**, select a JSON file exported by Desktop Guardian, and open it. Connect the same number of displays as in the export. A two-display export includes both grids. The app selects the imported profile and gives it a unique name when needed. Your current profiles stay available. Language and appearance settings stay unchanged.
 
 Desktop Guardian matches icons by their Windows identifiers. A different resolution is fine. If you have moved files to another computer, their identifiers may differ. The app rejects invalid files, duplicate cells and imports with no matching icons. It never uses an export to recreate files.
 
 ## Settings profiles
 
-Use **Settings → Settings profiles** to reuse a setup with different icon layouts. Each profile saves the language, theme, auto-restore, start at sign-in, grid dimensions, icon size, new icon zone, wallpaper switch, three colors, saturation levels and selected picture.
+Use **Settings → Settings profiles** to reuse a setup with different icon layouts. Each profile saves the language, theme, auto-restore, start at sign-in, grid dimensions, icon size, new icon zone, wallpaper switch and the three colors, saturation levels and picture for each connected display. Profiles use screen order with the primary display first. If a profile lacks a separate appearance for a connected display, that display uses the profile’s primary style.
 
 ![Settings profile for a studio workspace with a summary of the saved options](profiles.png)
 
@@ -164,9 +189,9 @@ Use **Settings → Settings profiles** to reuse a setup with different icon layo
 | Export | Select a name or **Current settings**, choose **Export** and save the JSON file. |
 | Import | Select **Import** and open a settings JSON file. Duplicate names get a number. Review the values, especially **Start at sign-in**, before selecting **Apply profile**. |
 
-Applying a settings profile keeps the current layout selected and updates its grid and zone. Icons that no longer fit their cells move to nearby free cells. The app rejects a grid that cannot accommodate your icons. Switching to another layout later uses that layout's saved grid and zone.
+Applying a settings profile keeps the current layout selected and updates the primary grid, shared icon size and new icon zone. Other displays keep their own row and column counts. Icons that no longer fit their cells move to nearby free cells. The app rejects a grid that cannot accommodate your icons. Switching to another layout later uses that layout's saved grids and zone.
 
-**Before sharing** a settings export, check the selected background. A picture travels inside the file with its original metadata, even if the wallpaper switch is off. The app asks for confirmation before exporting a picture. Settings files omit icon identifiers, hidden items and the original Windows slideshow. Use **Layouts → Export** separately to save icon positions and visibility.
+**Before sharing** a settings export, check the backgrounds for every display. All selected pictures travel inside the file with their original metadata, even if the wallpaper switch is off. The app asks for confirmation before exporting a picture. Settings files omit icon identifiers, hidden items and the original Windows slideshow. Use **Layouts → Export** separately to save icon positions and visibility.
 
 ## Quick actions
 
@@ -216,7 +241,7 @@ The app keeps its data in `%LOCALAPPDATA%\StrazcePlochy` for compatibility with 
 | `desktop-guardian.json` | Saved profiles, history, language and appearance |
 | `backgrounds/` | Local copies of selected and imported pictures used by profiles and undo history |
 | `waves-original.json` | Wallpaper and slideshow recovery data while the experiment is active |
-| `waves-0.bmp`, `waves-1.bmp` | Alternating generated wallpapers |
+| `waves-<display>-<number>.bmp` | Generated files for each screen. Older versions used `waves-0.bmp` and `waves-1.bmp` |
 | `resume-alignment` | Reminder to restore the previous Windows grid alignment |
 | `desktop-guardian.json.bak` | Previous copy of the JSON file, once available |
 | `rozlozeni.xml` | Original version 1 library, read on migration and left unchanged |

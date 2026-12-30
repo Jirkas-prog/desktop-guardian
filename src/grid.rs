@@ -99,7 +99,7 @@ impl GridSpec {
         }
         let x = common(icons.values().map(|p| (p.0 - g.left).rem_euclid(g.dx)));
         let y = common(icons.values().map(|p| (p.1 - g.top).rem_euclid(g.dy)));
-        let columns = (g.width / g.dx).clamp(1, 80);
+        let columns = (g.width / g.dx).clamp(1, crate::displays::BAND);
         let rows = (g.height / g.dy).clamp(1, 60);
         let mut spec = Self {
             columns,
@@ -111,7 +111,13 @@ impl GridSpec {
         let native = icons
             .values()
             .all(|&(a, b)| (a - g.left - x) % g.dx == 0 && (b - g.top - y) % g.dy == 0);
-        if native && x < g.dx / 2 && y < g.dy / 2 {
+        if native
+            && !icons.is_empty()
+            && x < g.dx / 2
+            && y < g.dy / 2
+            && g.width / g.dx == columns
+            && g.height / g.dy == rows
+        {
             spec.reference = Some(Reference {
                 width: g.width,
                 height: g.height,
@@ -127,7 +133,7 @@ impl GridSpec {
     pub fn adjust(&mut self, axis: u32, delta: i32) {
         let old = *self;
         match axis {
-            0 => self.columns = (self.columns + delta).clamp(1, 80),
+            0 => self.columns = (self.columns + delta).clamp(1, crate::displays::BAND),
             1 => self.rows = (self.rows + delta).clamp(1, 60),
             _ => self.size = (self.size + delta * 4).clamp(16, 256),
         }
@@ -148,7 +154,7 @@ impl GridSpec {
                 return false;
             }
         }
-        if !(1..=80).contains(&self.columns)
+        if !(1..=crate::displays::BAND).contains(&self.columns)
             || !(1..=60).contains(&self.rows)
             || !(16..=256).contains(&self.size)
         {
@@ -169,6 +175,7 @@ impl GridSpec {
     pub(crate) fn contains(self, (x, y): Cell) -> bool {
         (0..self.columns).contains(&x) && (0..self.rows).contains(&y)
     }
+    #[cfg(test)]
     pub fn validate(self, cells: &Icons) -> bool {
         let mut used = BTreeSet::new();
         self.valid()
@@ -244,7 +251,7 @@ impl GridSpec {
         mode: Mode,
         corner: bool,
     ) -> Result<Plan, Text> {
-        self.plan_avoiding(g, live, saved, mode, corner, &BTreeSet::new())
+        plan_across(&[(self, g)], live, saved, mode, corner, &BTreeSet::new())
     }
 
     pub fn plan_layout(
@@ -256,80 +263,111 @@ impl GridSpec {
         corner: bool,
     ) -> Result<Plan, Text> {
         let origins = layout.origins.values().map(|o| o.cell).collect();
-        self.plan_avoiding(g, live, &layout.icons, mode, corner, &origins)
+        plan_across(&[(self, g)], live, &layout.icons, mode, corner, &origins)
     }
-    fn plan_avoiding(
-        self,
-        g: Grid,
-        live: &Icons,
-        saved: &Icons,
-        mode: Mode,
-        corner: bool,
-        origins: &BTreeSet<Cell>,
-    ) -> Result<Plan, Text> {
-        if !self.valid() {
-            return Err(Text::ImportError);
-        }
-        let mut cells = Icons::new();
-        let mut used = BTreeSet::new();
-        // Installers can insert a shortcut at (0,0) and displace a whole column.
-        // Process arrivals before interpreting any changed coordinates as a drag.
-        let arrivals = mode != Mode::Capture && live.keys().any(|id| !saved.contains_key(id));
-        // Keep stationary icons in place when a drag ends on an occupied cell.
-        for (id, &p) in live {
-            if let Some(&slot) = saved.get(id) {
-                if (arrivals || mode == Mode::Restore || self.pixel(g, slot) == p)
-                    && self.contains(slot)
-                    && used.insert(slot)
-                {
-                    cells.insert(id.clone(), slot);
-                }
+}
+
+pub fn plan_across(
+    surfaces: &[(GridSpec, Grid)],
+    live: &Icons,
+    saved: &Icons,
+    mode: Mode,
+    corner: bool,
+    origins: &BTreeSet<Cell>,
+) -> Result<Plan, Text> {
+    use crate::displays::{local, monitor, on};
+    let Some(&(primary, _)) = surfaces.first() else {
+        return Err(Text::DesktopError);
+    };
+    if surfaces.iter().any(|(s, _)| !s.valid()) {
+        return Err(Text::ImportError);
+    }
+    let contains = |p| {
+        surfaces
+            .get(monitor(p))
+            .is_some_and(|(s, _)| s.contains(local(p)))
+    };
+    let pixel = |p| {
+        let (s, g) = surfaces[monitor(p)];
+        s.pixel(g, local(p))
+    };
+    let mut cells = Icons::new();
+    let mut used = BTreeSet::new();
+    // Installers can insert a shortcut at (0,0) and displace a whole column.
+    // Process arrivals before interpreting any changed coordinates as a drag.
+    let arrivals = mode != Mode::Capture && live.keys().any(|id| !saved.contains_key(id));
+    // Keep stationary icons in place when a drag ends on an occupied cell.
+    for (id, &p) in live {
+        if let Some(&slot) = saved.get(id) {
+            if contains(slot)
+                && (arrivals || mode == Mode::Restore || pixel(slot) == p)
+                && used.insert(slot)
+            {
+                cells.insert(id.clone(), slot);
             }
         }
-        for (id, &pos) in live {
-            if cells.contains_key(id) {
-                continue;
-            }
-            let free = self.slots().filter(|p| !used.contains(p));
-            let region = self.destination(corner);
-            let slot =
-                if mode != Mode::Capture && region != Region::Nearby && !saved.contains_key(id) {
-                    // Within a zone, prefer cells that do not block Put back.
-                    // A small explicit zone and a full grid still use every slot.
-                    free.min_by_key(|&p| {
-                        let (last, outside, ring, distance) = region.rank(self, p);
-                        (last, outside, origins.contains(&p), ring, distance)
-                    })
-                } else {
-                    free.min_by_key(|&p| {
-                        (
-                            arrivals && p == (0, 0),
-                            arrivals && origins.contains(&p),
-                            distance(self.pixel(g, p), pos),
-                        )
-                    })
-                }
-                .ok_or(Text::NoSpace)?;
-            used.insert(slot);
-            cells.insert(id.clone(), slot);
+    }
+    for (id, &pos) in live {
+        if cells.contains_key(id) {
+            continue;
         }
-        let moves = cells
+        let free = surfaces
             .iter()
-            .filter_map(|(id, &slot)| {
-                let p = self.pixel(g, slot);
-                (live[id] != p).then(|| (id.clone(), p))
-            })
-            .collect();
-        // Keep positions of absent shortcuts available for a later reconnect.
-        if mode != Mode::Capture {
-            for (id, &slot) in saved {
-                if !cells.contains_key(id) && self.contains(slot) && used.insert(slot) {
-                    cells.insert(id.clone(), slot);
-                }
+            .enumerate()
+            .flat_map(|(i, (s, _))| s.slots().map(move |p| on(i, p)))
+            .filter(|p| !used.contains(p));
+        let region = primary.destination(corner);
+        let slot =
+            if mode != Mode::Capture && region != Region::Nearby && !saved.contains_key(id) {
+                // Within a zone, prefer cells that do not block Put back.
+                // A small explicit zone and a full grid still use every slot.
+                free.min_by_key(|&p| {
+                    let (last, outside, ring, distance) = region.rank(primary, local(p));
+                    (
+                        monitor(p),
+                        last,
+                        outside,
+                        origins.contains(&p),
+                        ring,
+                        distance,
+                    )
+                })
+            } else {
+                // A drop just inside a screen edge belongs to that monitor,
+                // even if the nearest cell by distance lies across the seam.
+                let target = surfaces.iter().position(|(_, g)| {
+                    (g.left..g.left + g.width).contains(&pos.0)
+                        && (g.top..g.top + g.height).contains(&pos.1)
+                });
+                free.min_by_key(|&p| {
+                    (
+                        target.is_some_and(|i| monitor(p) != i),
+                        arrivals && p == (0, 0),
+                        arrivals && origins.contains(&p),
+                        distance(pixel(p), pos),
+                    )
+                })
+            }
+            .ok_or(Text::NoSpace)?;
+        used.insert(slot);
+        cells.insert(id.clone(), slot);
+    }
+    let moves = cells
+        .iter()
+        .filter_map(|(id, &slot)| {
+            let p = pixel(slot);
+            (live[id] != p).then(|| (id.clone(), p))
+        })
+        .collect();
+    // Keep positions of absent shortcuts available for a later reconnect.
+    if mode != Mode::Capture {
+        for (id, &slot) in saved {
+            if !cells.contains_key(id) && contains(slot) && used.insert(slot) {
+                cells.insert(id.clone(), slot);
             }
         }
-        Ok(Plan { cells, moves })
     }
+    Ok(Plan { cells, moves })
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {

@@ -2,9 +2,9 @@
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.7.1/DesktopGuardian-2.7.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.7.1) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.7.1/DesktopGuardian-2.7.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.8.1/DesktopGuardian-2.8.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.8.1) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.8.1/DesktopGuardian-2.8.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
-**Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers each icon's cell and adjusts its position when the resolution changes.
+**Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers separate layouts for landscape, portrait and multiple displays. Each monitor can have its own wallpaper.
 
 [Quick start](#quick-start) · [Grid](docs/USER-GUIDE.md#choose-your-grid) · [New icons](docs/USER-GUIDE.md#choose-where-new-icons-go) · [Color waves](docs/USER-GUIDE.md#color-waves) · [Review moves](docs/USER-GUIDE.md#review-and-reverse-moves) · [Settings profiles](docs/USER-GUIDE.md#settings-profiles) · [Layout files](docs/USER-GUIDE.md#export-and-import-a-layout) · [Build and test](docs/DEVELOPMENT.md)
 
@@ -12,12 +12,20 @@
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.7.1-x64.msi` and open **Desktop Guardian** from Start.
+1. Run `DesktopGuardian-2.8.1-x64.msi` and open **Desktop Guardian** from Start.
 2. To switch from Czech to English, select the upper-right tab, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
 
 Drag an icon to a new location. When you release it, the app snaps it to the nearest free cell and remembers the move. Choose **Update layout** to accept the arrangement. When an installer adds a shortcut, existing icons keep their cells. New icons fill a compact area at the top right by default.
+
+## Switch between displays
+
+Rotate the laptop or connect a second display in **Extend** mode. Desktop Guardian remembers a separate layout for each setup. Return to a familiar setup and your icons go back to their own screens. Changing resolution or scaling keeps the same layout.
+
+On **Layouts**, click a screen in the preview and open **Grid** to adjust its rows and columns. Drag icons between displays in Windows. Choose **Update layout** to accept the arrangement on both screens. [Display setup guide](docs/USER-GUIDE.md#rotate-or-connect-a-display)
+
+![Desktop Guardian showing a landscape main display and a selected portrait display](docs/displays.png)
 
 ## Make room for new shortcuts
 
@@ -31,7 +39,7 @@ Open **Settings → Color waves**. **Blue** marks sorted icons, **orange** marks
 
 ![The wallpaper preview shows three new icons, one moved icon and the remaining sorted icons](docs/waves.png)
 
-Select **Colors and picture** to choose your own colors and saturation levels. Keep the waves or use a JPG, PNG or BMP as the background. Select **Save appearance**, then **Apply wallpaper** if the feature is off.
+In **2.8.1**, choose a display above the color key. Each screen highlights only the icons on that screen. An empty monitor shows clean waves or your chosen picture. Select **Colors and picture** to set a different JPG, PNG or BMP, colors and saturation for each display. Select **Save appearance**, then **Apply wallpaper** if the feature is off. [Set up both screens](docs/USER-GUIDE.md#give-each-display-its-own-background)
 
 ## Undo one move without losing later work
 
@@ -70,7 +78,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.7.1-x64.msi'
+$msi = 'DesktopGuardian-2.8.1-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

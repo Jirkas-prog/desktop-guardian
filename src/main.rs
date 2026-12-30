@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod desktop;
+mod displays;
 mod engine;
 mod grid;
 mod i18n;
@@ -49,15 +50,35 @@ fn run() {
         );
         println!("Work area {:?}, snap={}", d.grid, d.snap);
         store
-            .initialize_grid(&d.key, d.grid, &d.icons)
+            .select_setup(&d.displays, &d.key, &d.icons)
             .expect("Cannot map desktop");
         let s = store.spec();
         let l = store.active().unwrap();
         let mut visible = d.icons.clone();
         visible.retain(|id, _| !l.hidden.contains_key(id));
-        let mut p = s
-            .plan_layout(d.grid, &visible, l, grid::Mode::Restore, store.corner)
+        let mut p = l
+            .plan(&d.displays, &visible, grid::Mode::Restore, store.corner)
             .expect("Cannot plan the current grid");
+        for (index, display) in d.displays.iter().enumerate() {
+            let g = display.grid;
+            let panel = l.panel(index);
+            let spec = panel.grid.unwrap();
+            println!(
+                "Monitor {}: portrait={} work={}x{} at {},{} grid={}x{}, {} icons",
+                index + 1,
+                display.portrait,
+                g.width,
+                g.height,
+                g.left,
+                g.top,
+                spec.columns,
+                spec.rows,
+                panel.icons.len()
+            );
+        }
+        if let Err(err) = waves::probe(&dir, &d.displays, l, &visible, &store.settings(false)) {
+            println!("Background probe: {err:?}");
+        }
         d.park(&l.hidden, &mut p.moves);
         println!(
             "Grid {} x {}, size {}, native={}, {} saved icons, {} hidden, {} pending moves, {} matches",

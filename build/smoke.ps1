@@ -1,6 +1,7 @@
 ﻿param(
     [Parameter(Mandatory)][string]$Executable,
     [switch]$TestExchange,
+    [switch]$Displays,
     [string]$Output = (Join-Path $PSScriptRoot '..\tmp\screens')
 )
 $ErrorActionPreference = 'Stop'
@@ -192,7 +193,8 @@ function Test-GuardianQuick([string]$Language) {
 }
 $null=New-Item -ItemType Directory -Force -Path $Output
 $context=[GuardianTest]::SetThreadDpiAwarenessContext(-4)
-$test=Start-Process -FilePath $Executable -ArgumentList '--preview' -PassThru -WindowStyle Hidden
+$mode = if ($Displays) {'--preview-displays'} else {'--preview'}
+$test=Start-Process -FilePath $Executable -ArgumentList $mode -PassThru -WindowStyle Hidden
 try {
     for ($i=0;$i -lt 50;$i++) {
         $test.Refresh()
@@ -216,6 +218,53 @@ try {
             finally { $frame.Dispose() }
         } finally { $icon.Dispose() }
         "Window icon $role verified at $size px ($dpi DPI)."
+    }
+    if ($Displays) {
+        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Save-GuardianScreen 'displays'
+        $client = [GuardianTest+Box]::new()
+        $null=[GuardianTest]::GetClientRect($hwnd,[ref]$client)
+        foreach($x in 140,370) {
+            $cx=[int]($x*$client.width/784)
+            $cy=[int](225*$client.height/574)
+            $null=[GuardianTest]::PostMessageW($hwnd,0x201,1,($cx+($cy -shl 16)))
+            Start-Sleep -Milliseconds 250
+            if ($x -eq 140) {Assert-GuardianLabel 112 'Display 1/2  ·  Landscape'}
+            else {Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'}
+        }
+        Invoke-GuardianButton 11
+        Invoke-GuardianButton 69
+        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Save-GuardianScreen 'display-waves'
+        Invoke-GuardianButton 90
+        Invoke-GuardianButton 96
+        Save-GuardianScreen 'display-colors'
+        Invoke-GuardianButton 103
+        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Invoke-GuardianButton 10
+        Invoke-GuardianButton 40
+        Invoke-GuardianButton 45
+        Invoke-GuardianButton 43
+        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Invoke-GuardianButton 52
+        Invoke-GuardianButton 53
+        Invoke-GuardianButton 11
+        Invoke-GuardianButton 16
+        Invoke-GuardianButton 10
+        Assert-GuardianLabel 112 'Monitor 2/2  ·  Na výšku'
+        Save-GuardianScreen 'displays-cs'
+        Invoke-GuardianButton 11
+        Invoke-GuardianButton 69
+        Assert-GuardianLabel 112 'Monitor 2/2  ·  Na výšku'
+        Save-GuardianScreen 'display-waves-cs'
+        Invoke-GuardianButton 112
+        if (![GuardianTest]::MenuOpen($hwnd)) {throw 'Display menu did not open'}
+        $null=[GuardianTest]::PostMessageW($hwnd,0x1f,0,0)
+        Start-Sleep -Milliseconds 250
+        $null=[GuardianTest]::PostMessageW($hwnd,0x10,0,0)
+        if (!$test.WaitForExit(3000) -or $test.ExitCode -ne 0) {throw 'Display preview did not exit'}
+        'Display preview passed in English and Czech.'
+        return
     }
     Assert-GuardianLabel 11 'Nastavení'
     Save-GuardianScreen 'layouts-cs'

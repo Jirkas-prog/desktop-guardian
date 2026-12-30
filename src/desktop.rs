@@ -1,4 +1,4 @@
-use crate::{i18n::Text, model::Icons};
+use crate::{displays::Display, i18n::Text, model::Icons};
 use std::{
     collections::BTreeMap,
     mem::{size_of, zeroed},
@@ -48,6 +48,7 @@ pub struct Grid {
 }
 pub struct Desktop {
     pub key: String,
+    pub displays: Vec<Display>,
     pub grid: Grid,
     pub icons: Icons,
     pub auto: bool,
@@ -58,12 +59,12 @@ pub struct Desktop {
     ids: BTreeMap<String, Owned<ITEMIDLIST>>,
 }
 unsafe extern "system" fn monitor(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> i32 {
-    let mut m: MONITORINFO = zeroed();
-    m.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(h, &mut m) == 0 {
+    let mut m: MONITORINFOEXW = zeroed();
+    m.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    if GetMonitorInfoW(h, &mut m.monitorInfo) == 0 {
         return 0;
     }
-    (*(data as *mut Vec<MONITORINFO>)).push(m);
+    (*(data as *mut Vec<MONITORINFOEXW>)).push(m);
     1
 }
 
@@ -92,7 +93,7 @@ impl Desktop {
             let h = shell.GetWindow().map_err(|_| Text::DesktopError)?.0;
             let list = FindWindowExW(h, null_mut(), w!("SysListView32"), std::ptr::null());
             let h = if list.is_null() { h } else { list };
-            let mut monitors: Vec<MONITORINFO> = vec![];
+            let mut monitors: Vec<MONITORINFOEXW> = vec![];
             if EnumDisplayMonitors(
                 null_mut(),
                 std::ptr::null(),
@@ -102,9 +103,10 @@ impl Desktop {
             {
                 return Err(Text::DesktopError);
             }
-            monitors.sort_by_key(|m| (m.rcMonitor.left, m.rcMonitor.top));
+            monitors.sort_by_key(|m| (m.monitorInfo.rcMonitor.left, m.monitorInfo.rcMonitor.top));
             let bounds = monitors
                 .iter()
+                .map(|m| &m.monitorInfo)
                 .find(|m| m.dwFlags & MONITORINFOF_PRIMARY != 0)
                 .ok_or(Text::DesktopError)?
                 .rcWork;
@@ -135,7 +137,7 @@ impl Desktop {
             let screens = monitors
                 .iter()
                 .map(|m| {
-                    let r = m.rcMonitor;
+                    let r = m.monitorInfo.rcMonitor;
                     format!(
                         "{}x{}at{}y{}",
                         r.right - r.left,
@@ -161,6 +163,53 @@ impl Desktop {
                 return Err(Text::DesktopError);
             }
             grid.size = size;
+            let mut displays = Vec::new();
+            for m in &monitors {
+                let info = m.monitorInfo;
+                let work = info.rcWork;
+                let mut start = POINT {
+                    x: work.left,
+                    y: work.top,
+                };
+                if ScreenToClient(h, &mut start) == 0 {
+                    return Err(Text::DesktopError);
+                }
+                // Explorer exposes a single list view, with one icon size and DPI.
+                let area = Grid {
+                    left: start.x,
+                    top: start.y,
+                    width: work.right - work.left,
+                    height: work.bottom - work.top,
+                    ..grid
+                };
+                if area.width < dx || area.height < dy {
+                    return Err(Text::DesktopError);
+                }
+                let mut device: DISPLAY_DEVICEW = zeroed();
+                device.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+                let identity = if EnumDisplayDevicesW(
+                    m.szDevice.as_ptr(),
+                    0,
+                    &mut device,
+                    EDD_GET_DEVICE_INTERFACE_NAME,
+                ) != 0
+                    && device.DeviceID[0] != 0
+                {
+                    &device.DeviceID[..]
+                } else {
+                    &m.szDevice[..]
+                };
+                let r = info.rcMonitor;
+                displays.push(Display {
+                    id: Display::fingerprint(identity),
+                    portrait: r.bottom - r.top > r.right - r.left,
+                    primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+                    grid: area,
+                    bounds: [r.left, r.top, r.right, r.bottom],
+                    inset: (work.left - r.left, work.top - r.top),
+                });
+            }
+            displays.sort_by_key(|m| (!m.primary, m.id));
             let count = view
                 .ItemCount(SVGIO_ALLVIEW)
                 .map_err(|_| Text::DesktopError)?;
@@ -194,12 +243,17 @@ impl Desktop {
                 ids,
                 icons,
                 key,
+                displays,
                 grid,
                 auto,
                 snap,
                 list: h,
                 left_edge: origin.x - bounds.left
-                    + monitors.iter().map(|m| m.rcMonitor.left).min().unwrap_or(0),
+                    + monitors
+                        .iter()
+                        .map(|m| m.monitorInfo.rcMonitor.left)
+                        .min()
+                        .unwrap_or(0),
             })
         }
     }
@@ -411,6 +465,8 @@ fn live_grid_probe() {
                 std::env::temp_dir().join(format!("guardian-visibility-{}", std::process::id()));
             std::fs::create_dir(&folder).map_err(|_| Text::WriteError)?;
             let mut engine = Engine::new(folder.clone(), store, false);
+            sleep(Duration::from_millis(850));
+            engine.poll();
             let mut run = |action: Action| -> Result<(), Text> {
                 for _ in 0..50 {
                     if !dragging() {

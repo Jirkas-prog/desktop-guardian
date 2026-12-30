@@ -59,7 +59,21 @@ The following read-only check serializes the primary display's wallpaper setting
 cargo test --locked check_wallpaper_backup -- --ignored --nocapture
 ```
 
-On a dedicated Windows test account, apply the wallpaper, add an icon and then mark it sorted. Check the glow and restore the previous wallpaper or slideshow. The generated images alternate between two BMP paths so Explorer can detect a change.
+For a visual check, run `cargo test --locked render_local_wave_previews -- --ignored --nocapture`. This writes a full-size BMP for each connected display to `tmp/wave-preview/`. The diagnostic uses generated waves even when a photo is selected. Keep these files private because they show the location of your icons.
+
+Run `--probe` to match Explorer displays to Windows wallpaper targets by full desktop rectangle, including negative offsets. The probe renders each frame in memory and reports its dimensions and glow count without changing the desktop. An empty display should report zero glows. Check both the laptop and a portrait monitor, then exchange their positions.
+
+The renderer uses local grid cells and accounts for taskbars on the top or left. Each device has its own BMP names and palette. Settings exports use display order and embed pictures in format 2. Single-display exports retain format 1. The combined settings file limit is 56 MiB.
+
+The tests in `src/waves/tests.rs` use a simulated Windows wallpaper service. They cover reversed enumeration, mirrored legacy backgrounds, manual changes, disconnects, rollback and slideshow recovery. On a dedicated Windows test account, apply different pictures, move an icon between screens, change the primary monitor and restore the original wallpapers or slideshow.
+
+## Display setups
+
+The read-only `--probe` command reports each work area in Explorer client coordinates and counts proposed moves. Use `--preview-displays` for a sample landscape and portrait pair. Run `build/smoke.ps1 -Executable <path> -Displays` to check the selector, grid edits, wallpaper controls, undo and both languages without moving desktop icons.
+
+The primary monitor comes first. Sort the remaining monitors by a local fingerprint of the device interface. The setup key includes those fingerprints and orientations. Exclude pixel dimensions, DPI, taskbar size and desktop offsets. Wait for Explorer to stabilize before switching profiles. Keep the active group in the original relative slot and park inactive groups with their own history, undo and redo stacks.
+
+Each screen reserves 80 column indices, the maximum supported grid width. Convert a stored cell with the helpers in `src/displays.rs` before drawing or editing a local grid. Each move origin includes its original screen. Single-display exports retain format 1. Format 2 adds the other grids and omits monitor identifiers.
 
 ## Layout invariants
 
@@ -76,6 +90,7 @@ On a dedicated Windows test account, apply the wallpaper, add an icon and then m
 | Path | Responsibility |
 | --- | --- |
 | `src/desktop.rs` | Read Explorer's folder view and apply positions, alignment and icon size |
+| `src/displays.rs` | Switch display setups and map between saved positions and individual grids |
 | `src/grid.rs` | Map cells across work areas, resolve collisions and handle grid changes |
 | `src/settings.rs` | Validate settings profiles and JSON exchange, adapt cell assignments to a smaller grid |
 | `src/style.rs` | Mix saturation, validate and scale images with Windows Imaging Component, store pictures and encode them for profile exchange |
