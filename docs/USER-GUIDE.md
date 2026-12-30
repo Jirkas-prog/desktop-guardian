@@ -225,7 +225,7 @@ A new installation enables **Settings → Start at sign-in** for your Windows ac
 | --- | --- |
 | **Auto-restore** | Corrects unexpected changes made by Windows. Deliberate drags still update your profile. Turning this off keeps snapping active. |
 | **Zone** | Choose where new icons arrive. Placement remains active when auto-restore is off. |
-| **Appearance** | **Blue** is the default. **System** follows the Windows app theme. **Light** and **Dark** stay fixed. |
+| **Appearance** | **System** follows Windows by default. **Dark** uses a navy interface. **Blue** and **Light** keep a light background with a blue or neutral header. Saved profiles retain their choices. |
 | **Start at sign-in** | Starts the app in the system tray when you sign in. |
 
 ## Recover an earlier layout

@@ -56,8 +56,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     };
     match msg {
         WM_PAINT => paint(hwnd),
-        WM_CTLCOLOREDIT if lp != 0 && GetDlgCtrlID(lp as HWND) == SEARCH as i32 => {
-            return search_brush(wp as _)
+        WM_CTLCOLOREDIT if lp != 0 && matches!(GetDlgCtrlID(lp as HWND) as u32, SEARCH | EDIT) => {
+            return edit_brush(wp as _)
         }
         WM_LBUTTONDOWN => {
             let dpi = window_scale(hwnd, GetDpiForWindow(hwnd));
@@ -195,6 +195,9 @@ impl Window {
                 SetTimer(self.hwnd, TRAY_RETRY, 2000, None);
                 self.tip.clear();
             }
+        }
+        if IsWindowVisible(self.hwnd) == 0 && !e.preview {
+            return;
         }
         refresh(
             self.hwnd,
@@ -645,6 +648,8 @@ impl Window {
     unsafe fn events(&mut self) {
         let hwnd = self.hwnd;
         let mut m: MSG = zeroed();
+        let mut interval = self.app.tick_ms();
+        SetTimer(hwnd, 1, interval, None);
         let mut registered = false;
         let mut uninstall = false;
         let mut panel: Option<Panel> = None;
@@ -677,7 +682,15 @@ impl Window {
                         registered = false;
                     }
                     self.app.guard_selection();
-                    if !self.app.poll() {
+                    let next = self.app.tick_ms();
+                    if next != interval {
+                        interval = next;
+                        SetTimer(hwnd, 1, interval, None);
+                    }
+                    if !self
+                        .app
+                        .poll_scheduled(interval == 220 && IsWindowVisible(hwnd) == 0)
+                    {
                         continue;
                     }
                 }
@@ -900,7 +913,6 @@ pub unsafe fn run(dir: PathBuf, arg: &str) {
             } else {
                 Language::En
             },
-            theme: Theme::Blue,
             ..Store::default()
         }
     } else {
@@ -965,7 +977,6 @@ pub unsafe fn run(dir: PathBuf, arg: &str) {
     if action != 0 {
         PostMessageW(hwnd, ACTION, action as usize, 0);
     }
-    SetTimer(hwnd, 1, if preview { 500 } else { 55 }, None);
     window.events();
     if !preview {
         ReleaseMutex(single);

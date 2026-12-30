@@ -192,6 +192,9 @@ pub fn previews(e: &Engine) -> Vec<(usize, Area)> {
 struct Palette {
     bg: Color,
     blue: bool,
+    header: Color,
+    pressed: Color,
+    indicator: Color,
     card: Color,
     ink: Color,
     muted: Color,
@@ -203,31 +206,40 @@ struct Palette {
 }
 impl Palette {
     fn new(theme: Theme) -> Self {
-        let dark = theme == Theme::Dark || (theme == Theme::System && system_dark());
+        Self::resolve(theme, theme == Theme::System && system_dark())
+    }
+    fn resolve(theme: Theme, system: bool) -> Self {
+        let dark = theme == Theme::Dark || (theme == Theme::System && system);
         if dark {
             Self {
-                blue: false,
+                blue: true,
+                header: 0x091d40,
+                pressed: 0x205791,
+                indicator: 0x8bc4ff,
                 bg: 0x101621,
                 card: 0x192333,
                 ink: 0xf2f6ff,
-                muted: 0xa9bad0,
-                line: 0x324158,
-                accent: 0x2167da,
-                tint: 0x213f68,
-                link: 0x99c4ff,
+                muted: 0xbdcde4,
+                line: 0x435875,
+                accent: 0x154989,
+                tint: 0x233f60,
+                link: 0x9fceff,
                 dark,
             }
         } else {
             Self {
-                blue: theme == Theme::Blue,
-                bg: if theme == Theme::Blue {
+                blue: theme != Theme::Light,
+                header: 0x0e459c,
+                pressed: 0x104ca4,
+                indicator: 0x155fd2,
+                bg: if theme != Theme::Light {
                     0xe9f2ff
                 } else {
                     0xf1f5fb
                 },
                 card: 0xffffff,
                 ink: 0x112746,
-                muted: 0x506785,
+                muted: 0x485f7e,
                 line: 0xd6e0ef,
                 accent: 0x155fd2,
                 tint: 0xe6efff,
@@ -710,7 +722,7 @@ impl Frame {
         let lang = e.store.language;
         let t = |key| lang.get(key);
         f.fill([0, 0, WIDTH, HEIGHT], 0, p.bg);
-        f.fill([0, 0, WIDTH, 74], 0, if p.blue { 0x0e459c } else { p.card });
+        f.fill([0, 0, WIDTH, 74], 0, if p.blue { p.header } else { p.card });
         f.fill([0, 73, WIDTH, 1], 0, p.line);
         f.items.push(Item::Brand([27, 17, 40, 40]));
         f.label(
@@ -1557,9 +1569,12 @@ impl Canvas {
         let area = [0, 0, w, h];
         let (mut bg, mut border, color) = match b.style {
             Style::Disabled => (p.bg, p.bg, p.muted),
-            Style::Primary | Style::Choice(true) => (p.accent, p.accent, 0xffffff),
+            Style::Primary | Style::Choice(true) => {
+                (p.accent, if p.dark { 0x669dd8 } else { p.accent }, 0xffffff)
+            }
+            Style::Tab(true) if p.dark => (p.tint, p.indicator, p.ink),
             Style::Tab(true) if p.blue => (p.card, p.card, p.link),
-            Style::Close | Style::Tab(false) if p.blue => (0x0e459c, 0x0e459c, 0xe6f2ff),
+            Style::Close | Style::Tab(false) if p.blue => (p.header, p.header, 0xe6f2ff),
             Style::Tab(true) => (p.tint, p.tint, p.link),
             Style::Close | Style::Tab(false) => (p.card, p.card, p.muted),
             Style::Swatch(_) | Style::Select | Style::Normal | Style::Choice(false) => {
@@ -1571,16 +1586,20 @@ impl Canvas {
             bg = if bg == p.accent
                 || (p.blue && matches!(b.style, Style::Tab(false) | Style::Close))
             {
-                0x104ca4
+                p.pressed
             } else {
                 p.tint
             };
         }
         if state & ODS_FOCUS != 0 && state & ODS_NOFOCUSRECT == 0 {
-            border = p.link;
+            border = if bg == p.accent || bg == p.header || bg == p.pressed {
+                0xffffff
+            } else {
+                p.link
+            };
         }
         let background = if p.blue && matches!(b.style, Style::Tab(_) | Style::Close) {
-            0x0e459c
+            p.header
         } else {
             p.card
         };
@@ -1603,13 +1622,20 @@ impl Canvas {
                 ([14, 0, w - 55, h], DT_LEFT)
             }
             Style::Switch(on) => {
-                let track = if on { p.accent } else { p.muted };
+                let track = if on {
+                    p.indicator
+                } else if p.dark {
+                    0x61728a
+                } else {
+                    p.muted
+                };
+                let dot = if p.dark && on { p.header } else { 0xffffff };
                 self.draw(&Item::Box([w - 46, 8, 46, 24], 12, track, track));
                 self.draw(&Item::Box(
                     [w - if on { 21 } else { 43 }, 11, 18, 18],
                     9,
-                    0xffffff,
-                    0xffffff,
+                    dot,
+                    dot,
                 ));
                 ([0, 0, w - 60, h], DT_RIGHT)
             }
@@ -1680,7 +1706,7 @@ pub unsafe fn paint(hwnd: HWND) {
     EndPaint(hwnd, &ps);
 }
 
-pub unsafe fn search_brush(dc: HDC) -> LRESULT {
+pub unsafe fn edit_brush(dc: HDC) -> LRESULT {
     FRAME.with_borrow(|cell| {
         let Some(f) = cell else {
             return 0;
@@ -1774,7 +1800,7 @@ pub unsafe fn refresh_quick(hwnd: HWND, data: crate::quick::Snapshot, scale: i32
     };
     let t = |key| data.lang.get(key);
     f.fill([0, 0, WIDTH, data.height()], 0, p.card);
-    f.fill([0, 0, WIDTH, 74], 0, if p.blue { 0x0e459c } else { p.card });
+    f.fill([0, 0, WIDTH, 74], 0, if p.blue { p.header } else { p.card });
     f.fill([0, 73, WIDTH, 1], 0, p.line);
     f.items.push(Item::Brand([16, 17, 40, 40]));
     f.label(
@@ -1895,4 +1921,47 @@ pub unsafe fn refresh(hwnd: HWND, e: &Engine, page: Page, dpi: i32) {
         DeleteObject(font as _);
     }
     InvalidateRect(hwnd, std::ptr::null(), 0);
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+    fn luminance(c: Color) -> f64 {
+        let channel = |shift: u32| {
+            let v = ((c >> shift) & 255) as f64 / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+    fn check(a: Color, b: Color, min: f64) {
+        let (x, y) = (luminance(a), luminance(b));
+        let ratio = (x.max(y) + 0.05) / (x.min(y) + 0.05);
+        assert!(ratio >= min, "{a:06x} on {b:06x} has contrast {ratio}");
+    }
+    #[test]
+    fn follows_system_and_keeps_saved_overrides_readable() {
+        assert_eq!(Theme::default(), Theme::System);
+        for system in [true, false] {
+            for theme in [Theme::System, Theme::Blue, Theme::Light, Theme::Dark] {
+                let p = Palette::resolve(theme, system);
+                assert_eq!(
+                    p.dark,
+                    theme == Theme::Dark || (theme == Theme::System && system)
+                );
+                for bg in [p.card, p.bg, p.tint] {
+                    for ink in [p.ink, p.link, p.muted] {
+                        check(ink, bg, 4.5);
+                    }
+                }
+                check(0xffffff, p.accent, 4.5);
+                check(0xe6f2ff, p.pressed, 4.5);
+                check(0xcadfff, p.header, 4.5);
+                check(p.indicator, p.tint, 3.0);
+            }
+        }
+    }
 }

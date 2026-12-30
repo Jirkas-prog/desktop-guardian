@@ -1041,7 +1041,30 @@ impl Engine {
         dragging()
     }
 
+    // Retain fast drag sampling on the desktop and immediate Ctrl+A protection.
+    // Elsewhere, align the wakeup with the cheap Explorer item-count probe.
+    pub fn tick_ms(&self) -> u32 {
+        if self.preview {
+            return 500;
+        }
+        if self.down.is_some() || self.drop_pending || self.has_hidden() {
+            return 55;
+        }
+        let mut pt = POINT { x: 0, y: 0 };
+        if !self.list.is_null()
+            && unsafe { GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == self.list }
+        {
+            55
+        } else {
+            220
+        }
+    }
+
     pub fn poll(&mut self) -> bool {
+        self.poll_scheduled(false)
+    }
+
+    pub fn poll_scheduled(&mut self, background: bool) -> bool {
         let mut refresh = false;
         if self
             .notice
@@ -1100,7 +1123,14 @@ impl Engine {
                 return refresh;
             }
         }
-        self.next_poll = Instant::now() + Duration::from_millis(1800);
+        // New icons bypass the full-scan deadline through the count probe above.
+        // Display notifications and a completed drag also set their own deadlines.
+        let quiet = background
+            && !self.reflow
+            && self.last_change.is_none()
+            && self.attempts == 0
+            && self.issue.is_none();
+        self.next_poll = Instant::now() + Duration::from_millis(if quiet { 8000 } else { 1800 });
         let old = self.issue;
         match self.check() {
             Ok(changed) => {

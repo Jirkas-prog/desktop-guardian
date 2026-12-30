@@ -8,6 +8,10 @@ Left-click the shield to restore the window. Right-click to open the native text
 
 On a fresh install or upgrade with startup enabled, the installer registers the quoted executable path with `/tray` in the current user's Run key. The startup switch checks the command against the running executable. If the taskbar is unavailable, the application retries registration every two seconds and listens for Explorer's `TaskbarCreated` notification.
 
+## Background monitoring
+
+The tray window skips frame construction while hidden. Sampling stays at 55 ms over the desktop, during a drag or while hidden icons require selection protection. Away from the desktop the window can wake every 220 ms for the Explorer item count. When the tray state is stable, the full scan interval rises from 1.8 to 8 seconds. Item-count changes, a display notification or a completed drag can bring the next scan forward.
+
 ## Toolchain
 
 Build on 64-bit Windows with Rust stable, Cargo and rustfmt. The tested toolchain uses the `x86_64-pc-windows-gnu` target. Resource compilation uses the Windows SDK `rc.exe` and the x64 .NET Framework 4 resource converter. MSI packaging uses the WiX 4 command-line tool. The installed app runs as a native executable.

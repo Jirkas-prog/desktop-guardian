@@ -2,7 +2,7 @@
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.8.1/DesktopGuardian-2.8.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.8.1) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.8.1/DesktopGuardian-2.8.1-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.9.0/DesktopGuardian-2.9.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.9.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.9.0/DesktopGuardian-2.9.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers separate layouts for landscape, portrait and multiple displays. Each monitor can have its own wallpaper.
 
@@ -12,7 +12,7 @@
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.8.1-x64.msi` and open **Desktop Guardian** from Start.
+1. Run `DesktopGuardian-2.9.0-x64.msi` and open **Desktop Guardian** from Start.
 2. To switch from Czech to English, select the upper-right tab, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
@@ -39,7 +39,7 @@ Open **Settings → Color waves**. **Blue** marks sorted icons, **orange** marks
 
 ![The wallpaper preview shows three new icons, one moved icon and the remaining sorted icons](docs/waves.png)
 
-In **2.8.1**, choose a display above the color key. Each screen highlights only the icons on that screen. An empty monitor shows clean waves or your chosen picture. Select **Colors and picture** to set a different JPG, PNG or BMP, colors and saturation for each display. Select **Save appearance**, then **Apply wallpaper** if the feature is off. [Set up both screens](docs/USER-GUIDE.md#give-each-display-its-own-background)
+Choose a display above the color key. Each screen highlights only the icons on that screen. An empty monitor shows clean waves or your chosen picture. Select **Colors and picture** to set a different JPG, PNG or BMP, colors and saturation for each display. Select **Save appearance**, then **Apply wallpaper** if the feature is off. [Set up both screens](docs/USER-GUIDE.md#give-each-display-its-own-background)
 
 ## Undo one move without losing later work
 
@@ -68,8 +68,11 @@ Open **Settings → Settings profiles → Save current as…**. Save a setup for
 - **System tray** · Left-click the shield to open the app. Right-click for a [short text menu](docs/USER-GUIDE.md#quick-actions). Open the app, update or restore your layout, change startup or exit.
 - **Start at sign-in** · The installer sets up a quiet start in the system tray. Toggle it in the tray menu or **Settings**. Upgrades keep your choice.
 - **Desktop menu** · Right-click an empty area. On Windows 11, select **Show more options** to reach the classic menu.
-- **Appearance** · Blue is the default. Choose System, Light or Dark in **Settings**.
+- **Settings → Appearance** follows Windows by default. Choose **Dark** for navy panels and light text, **Blue** for a blue header on a light background or **Light** for a neutral header. Your choice is saved with each settings profile.
+
 - **Local storage** · Layouts and preferences stay in your Windows user profile. Layout exports may include local paths. Settings exports include the selected picture and its metadata when you use a custom background.
+
+![Display layouts in dark mode](docs/dark.png)
 
 Desktop Guardian is a native Rust application for 64-bit Windows. See the [user guide](docs/USER-GUIDE.md) for grid limits, backups and recovery.
 
@@ -78,7 +81,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.8.1-x64.msi'
+$msi = 'DesktopGuardian-2.9.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

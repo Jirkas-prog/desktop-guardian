@@ -17,8 +17,8 @@ pub type Icons = BTreeMap<String, (i32, i32)>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Theme {
-    System,
     #[default]
+    System,
     Blue,
     Light,
     Dark,
@@ -245,7 +245,7 @@ impl Default for Store {
             setup: String::new(),
             saved_setups: BTreeMap::new(),
             language: Language::Cs,
-            theme: Theme::Blue,
+            theme: Theme::default(),
             protect: true,
             corner: true,
             screens: BTreeMap::new(),
