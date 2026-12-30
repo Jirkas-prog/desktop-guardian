@@ -1328,6 +1328,7 @@ fn undo_redo_persist_across_restart_and_new_edits_clear_redo() {
     e.store.save(&dir).unwrap();
     e.store = Store::load(&dir).unwrap();
     std::fs::remove_file(dir.join("desktop-guardian.json")).unwrap();
+    std::fs::remove_file(dir.join("state.redb")).unwrap();
     std::fs::remove_dir(dir).unwrap();
     e.manual(Action::Redo).unwrap();
     assert!(e.store.active().unwrap().hidden.contains_key("0-0"));

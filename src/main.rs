@@ -8,6 +8,7 @@ mod model;
 mod quick;
 mod settings;
 mod shell;
+mod storage;
 mod style;
 mod view;
 mod waves;

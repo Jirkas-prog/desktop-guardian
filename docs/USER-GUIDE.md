@@ -243,12 +243,15 @@ The app keeps its data in `%LOCALAPPDATA%\StrazcePlochy` for compatibility with 
 | `waves-original.json` | Wallpaper and slideshow recovery data while the experiment is active |
 | `waves-<display>-<number>.bmp` | Generated files for each screen. Older versions used `waves-0.bmp` and `waves-1.bmp` |
 | `resume-alignment` | Reminder to restore the previous Windows grid alignment |
+| `state.redb` | Local recovery copy of the validated layout library, including saved display setups, preferences and undo history |
 | `desktop-guardian.json.bak` | Previous copy of the JSON file, once available |
 | `rozlozeni.xml` | Original version 1 library, read on migration and left unchanged |
 
 To make a separate backup, exit from the tray and copy the data folder to a safe location. The files include desktop item paths, so keep them private.
 
-If the JSON file cannot be read, exit the app and preserve the entire folder first. Rename the damaged file, copy the backup into the same folder as `desktop-guardian.json`, and reopen the app. Keep the original backup until you have checked your layouts.
+A valid JSON library takes priority, including edits made by an older version. The first read and subsequent saves update the recovery database. If the file is missing or fails validation, Desktop Guardian tries the database before loading a legacy library. Images remain separate, so keep the entire data folder together.
+
+If automatic recovery fails, exit the app and preserve the entire folder first. Rename the damaged file, copy the backup into the same folder as `desktop-guardian.json`, and reopen the app. Keep the original backup until you have checked your layouts.
 
 ## Troubleshooting
 

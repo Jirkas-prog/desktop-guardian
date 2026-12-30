@@ -265,39 +265,10 @@ impl Store {
     pub fn load(dir: &Path) -> Result<Self, Text> {
         let data = dir.join(DATA);
         let old = dir.join("rozlozeni.xml");
-        if data.try_exists().map_err(|_| Text::ReadError)? {
-            let bytes = fs::read(data).map_err(|_| Text::ReadError)?;
-            let s: Self = serde_json::from_slice(&bytes).map_err(|_| Text::ReadError)?;
-            if !s.style.valid()
-                || s.display_styles.values().any(|style| !style.valid())
-                || s.presets.iter().any(|p| !p.valid())
-                || s.screens.values().any(|p| p.active >= p.items.len())
-                || s.saved_setups.contains_key(&s.setup)
-                || s.saved_setups.iter().any(|(key, m)| {
-                    key.is_empty()
-                        || !crate::displays::valid_memory(
-                            &m.profiles,
-                            &m.history,
-                            &m.undo,
-                            &m.redo,
-                            key.split('+').count(),
-                        )
-                })
-            {
-                return Err(Text::ReadError);
-            }
-            if let Some(group) = s.screens.get(RELATIVE) {
-                if !crate::displays::valid_memory(
-                    group,
-                    &s.history,
-                    &s.undo,
-                    &s.redo,
-                    s.setup.split('+').count(),
-                ) {
-                    return Err(Text::ReadError);
-                }
-            }
-            Ok(s)
+        if let Some(store) =
+            crate::storage::load(&data, Self::valid_state).map_err(|_| Text::ReadError)?
+        {
+            Ok(store)
         } else if old.try_exists().map_err(|_| Text::ReadError)? {
             import(&fs::read_to_string(old).map_err(|_| Text::ReadError)?)
         } else {
@@ -305,18 +276,49 @@ impl Store {
         }
     }
 
+    fn valid_state(s: &Self) -> bool {
+        if !s.style.valid()
+            || s.display_styles.values().any(|style| !style.valid())
+            || s.presets.iter().any(|p| !p.valid())
+            || s.screens.values().any(|p| p.active >= p.items.len())
+            || s.saved_setups.contains_key(&s.setup)
+            || s.saved_setups.iter().any(|(key, m)| {
+                key.is_empty()
+                    || !crate::displays::valid_memory(
+                        &m.profiles,
+                        &m.history,
+                        &m.undo,
+                        &m.redo,
+                        key.split('+').count(),
+                    )
+            })
+        {
+            return false;
+        }
+        if let Some(group) = s.screens.get(RELATIVE) {
+            if !crate::displays::valid_memory(
+                group,
+                &s.history,
+                &s.undo,
+                &s.redo,
+                s.setup.split('+').count(),
+            ) {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         fs::create_dir_all(dir)?;
         let path = dir.join(DATA);
-        let tmp = path.with_extension("tmp");
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(self)?)?;
-        f.sync_all()?;
-        drop(f);
         if path.try_exists()? {
-            fs::copy(&path, path.with_extension("json.bak"))?;
+            let previous = fs::read(&path)?;
+            if serde_json::from_slice::<Self>(&previous).is_ok_and(|s| Self::valid_state(&s)) {
+                fs::write(path.with_extension("json.bak"), previous)?;
+            }
         }
-        fs::rename(tmp, path)
+        crate::storage::save(&path, self)
     }
 
     pub fn current(&self, key: &str) -> Option<&Layout> {
@@ -678,6 +680,13 @@ mod tests {
             assert_eq!(fs::read_to_string(&source).unwrap(), xml);
         }
         fs::write(dir.join(DATA), "{incomplete").unwrap();
+        let recovered = Store::load(&dir).unwrap();
+        assert_eq!(recovered.language, Language::Cs);
+        assert_eq!(
+            recovered.current("wide").unwrap().icons["čaj & káva"],
+            (-4, 37)
+        );
+        fs::remove_file(dir.join("state.redb")).unwrap();
         assert_eq!(Store::load(&dir).unwrap_err(), Text::ReadError);
         fs::remove_dir_all(dir).unwrap();
     }

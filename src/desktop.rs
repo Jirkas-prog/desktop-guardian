@@ -584,7 +584,11 @@ fn live_grid_probe() {
             if restored.snap {
                 restored.set_snap(false)?;
             }
-            for file in ["desktop-guardian.json", "desktop-guardian.json.bak"] {
+            for file in [
+                "desktop-guardian.json",
+                "desktop-guardian.json.bak",
+                "state.redb",
+            ] {
                 let _ = std::fs::remove_file(folder.join(file));
             }
             let _ = std::fs::remove_dir(folder);

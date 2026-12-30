@@ -452,6 +452,7 @@ mod tests {
         s.save(&dir).unwrap();
         let mut s = Store::load(&dir).unwrap();
         std::fs::remove_file(dir.join("desktop-guardian.json")).unwrap();
+        std::fs::remove_file(dir.join("state.redb")).unwrap();
         std::fs::remove_dir(dir).unwrap();
         s.select_setup(&portrait, "", &live).unwrap();
         s.navigate(false, s.settings(false)).unwrap();
