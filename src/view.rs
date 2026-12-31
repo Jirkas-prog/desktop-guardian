@@ -2656,20 +2656,27 @@ pub unsafe fn draw_button(draw: &DRAWITEMSTRUCT) {
         }
     });
 }
-unsafe fn present(hwnd: HWND, frame: Frame, title: &str, ids: impl Iterator<Item = u32>) {
-    let dpi = frame.scale;
-    let dark = frame.p.dark as i32;
+pub unsafe fn caption(hwnd: HWND, e: &Engine) {
+    let p = Palette::new(e.store.theme);
+    set_caption(hwnd, &p, e.store.language.get(Title));
+}
+unsafe fn set_caption(hwnd: HWND, p: &Palette, title: &str) {
+    let dark = p.dark as i32;
     DwmSetWindowAttribute(
         hwnd,
         DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
         (&dark as *const i32).cast(),
         4,
     );
-    let caption = bgr(frame.p.rail());
+    let caption = bgr(p.rail());
     for attr in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
         DwmSetWindowAttribute(hwnd, attr as u32, (&caption as *const u32).cast(), 4);
     }
     SetWindowTextW(hwnd, wide(title).as_ptr());
+}
+unsafe fn present(hwnd: HWND, frame: Frame, title: &str, ids: impl Iterator<Item = u32>) {
+    let dpi = frame.scale;
+    set_caption(hwnd, &frame.p, title);
     FRAME.with(|cell| {
         cell.replace(Some(frame));
     });

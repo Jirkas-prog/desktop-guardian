@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod badge;
 mod desktop;
 mod displays;
 mod engine;
@@ -16,6 +17,7 @@ mod templates;
 mod view;
 mod viewport;
 mod waves;
+mod web;
 mod window;
 
 use model::Store;

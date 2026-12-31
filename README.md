@@ -2,7 +2,9 @@
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.11.0/DesktopGuardian-2.11.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.11.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.11.0/DesktopGuardian-2.11.0-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.0/DesktopGuardian-2.12.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.12.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.0/DesktopGuardian-2.12.0-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
+
+In [Jirka Hub](https://github.com/Jirkas-prog/jirka-store), select **Install** or **Update** on the Desktop Guardian card. The dashboard uses the Microsoft Edge WebView2 Runtime.
 
 **Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers separate layouts for landscape, portrait and multiple displays. Each monitor can have its own wallpaper.
 
@@ -10,13 +12,15 @@
 
 ![Resizable window and two example monitors](docs/displays.png)
 
-Each monitor card in 2.11 has two previews. **Landscape** is on the left and **Portrait** is on the right. The dot marks the orientation currently in use. Click either preview to edit its grid and drag icons. You can also [design a layout for a disconnected monitor](docs/USER-GUIDE.md#design-a-layout-offline). The **Wallpaper** page previews your actual background settings.
+**Ctrl+K** opens a searchable menu. The resizable WebView2 window uses a compact navigation rail at smaller sizes. When you close the window, the Rust tray monitor continues without the dashboard.
+
+Each monitor card has two previews. **Landscape** is on the left and **Portrait** is on the right. The dot marks the orientation currently in use. Click either preview to edit its grid and drag icons. You can also [design a layout for a disconnected monitor](docs/USER-GUIDE.md#design-a-layout-offline). The **Wallpaper** page previews your actual background settings.
 
 Hover over a navigation icon to see its name. Press **Ctrl+K** to find a page or a saved layout profile. Select a result with the arrow keys and press Enter. Press Esc to dismiss the search. **Ctrl+F** still searches individual desktop icons.
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.11.0-x64.msi` and open **Desktop Guardian** from Start.
+1. Run `DesktopGuardian-2.12.0-x64.msi` and open **Desktop Guardian** from Start.
 2. To switch from Czech to English, select **Settings** at the bottom of the sidebar, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
@@ -76,8 +80,6 @@ Open **Settings → Settings profiles → Save current as…**. Save a setup for
 
 - **Local storage** · Layouts and preferences stay in your Windows user profile. The app keeps a local recovery database for the layout library, display profiles and undo history. Layout exports may include local paths. Settings exports include the selected picture and its metadata when you use a custom background.
 
-![Display layouts in dark mode](docs/dark.png)
-
 Desktop Guardian is a native Rust application for 64-bit Windows. See the [user guide](docs/USER-GUIDE.md) for grid limits, backups and recovery.
 
 ## Install, update or remove
@@ -85,7 +87,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.11.0-x64.msi'
+$msi = 'DesktopGuardian-2.12.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

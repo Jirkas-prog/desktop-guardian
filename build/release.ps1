@@ -42,6 +42,13 @@ try {
     }
     $flags = @('--locked')
     if ($Offline) { $flags += '--offline' }
+    $metadata = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-gnu | ConvertFrom-Json
+    $manifest = ($metadata.packages | Where-Object name -eq 'webview2-com-sys').manifest_path
+    $loader = Join-Path (Split-Path $manifest) 'x64\WebView2Loader.dll'
+    if (!(Test-Path -LiteralPath $loader)) { throw 'Missing x64 WebView2 loader' }
+    $env:PATH = "$(Split-Path $loader);$env:PATH"
+    $null=New-Item -ItemType Directory -Force -Path "$env:CARGO_TARGET_DIR\release"
+    Copy-Item -LiteralPath $loader -Destination "$env:CARGO_TARGET_DIR\release\WebView2Loader.dll" -Force
     cargo fmt --check
     if ($LASTEXITCODE) {throw 'Formatting check failed'}
     cargo test @flags
@@ -52,7 +59,7 @@ try {
     if ($TestUI) { & "$PSScriptRoot\smoke.ps1" -Executable $exe }
     $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
     $msi = "DesktopGuardian-$version-x64.msi"
-    & $wix build 'installer\DesktopGuardian.wxs' -arch x64 -d "AppExe=$exe" -intermediateFolder 'tmp\wix-obj' -pdb 'tmp\DesktopGuardian.wixpdb' -o "tmp\$msi"
+    & $wix build 'installer\DesktopGuardian.wxs' -arch x64 -d "WebLoader=$loader" -d "AppExe=$exe" -intermediateFolder 'tmp\wix-obj' -pdb 'tmp\DesktopGuardian.wixpdb' -o "tmp\$msi"
     if ($LASTEXITCODE) {throw 'MSI build failed'}
     & $wix msi decompile "tmp\$msi" -o 'tmp\msi-test.wxs' -x 'tmp\msi-check'
     if ($LASTEXITCODE) {throw 'MSI verification failed'}

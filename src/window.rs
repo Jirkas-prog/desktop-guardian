@@ -1,4 +1,6 @@
+mod dashboard;
 mod finder;
+use crate::web;
 use crate::{
     engine::{Action, Engine, IconFilter},
     grid::{Axis, Edit, RELATIVE},
@@ -112,6 +114,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_RBUTTONUP | WM_CONTEXTMENU => send(TRAY_MENU),
             _ => (),
         },
+        WM_TIMER if wp == web::TIMEOUT => web::expire(hwnd),
         WM_TIMER if wp == TRAY_RETRY => send(RECREATE_TRAY),
         WM_TIMER => send(TICK),
         WM_DISPLAYCHANGE => send(DISPLAY_CHANGED),
@@ -142,6 +145,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             return 0;
         }
         WM_SIZE if wp == SIZE_MINIMIZED as usize => send(HIDE),
+        WM_SIZE if web::active() => web::resize(hwnd),
         WM_SIZE => send(REFLOW),
         _ if msg != 0 && TASKBAR_CREATED.with(|&m| m == msg) => send(RECREATE_TRAY),
         WM_DPICHANGED => {
@@ -239,6 +243,9 @@ impl Window {
             }
         }
         if IsWindowVisible(self.hwnd) == 0 && !e.preview {
+            return;
+        }
+        if dashboard::show(self.hwnd, e, self.page) {
             return;
         }
         refresh(
@@ -341,6 +348,26 @@ impl Window {
             false,
         );
         menu.show(self.hwnd, null_mut())
+    }
+    fn create_named(&mut self, name: String) -> Result<(), Text> {
+        let e = &mut self.app;
+        if self.page == Page::NewTemplate {
+            e.create_template(&name)?;
+            self.page = Page::Templates;
+        } else if self.page == Page::SavePreset {
+            e.add_preset(
+                Preset {
+                    name,
+                    settings: e.store.settings(e.startup),
+                },
+                false,
+            )?;
+            self.page = Page::Presets;
+        } else {
+            e.manual(Action::Create(&name))?;
+            self.page = Page::Home;
+        }
+        Ok(())
     }
     unsafe fn command(&mut self, id: u32) -> Result<(), Text> {
         let e = &mut self.app;
@@ -468,22 +495,7 @@ impl Window {
                 let mut buf = [0u16; 50];
                 let len = GetDlgItemTextW(self.hwnd, EDIT as i32, buf.as_mut_ptr(), 50);
                 let name = String::from_utf16_lossy(&buf[..len as usize]);
-                if self.page == Page::NewTemplate {
-                    e.create_template(&name)?;
-                    self.page = Page::Templates;
-                } else if self.page == Page::SavePreset {
-                    e.add_preset(
-                        Preset {
-                            name,
-                            settings: e.store.settings(e.startup),
-                        },
-                        false,
-                    )?;
-                    self.page = Page::Presets;
-                } else {
-                    e.manual(Action::Create(&name))?;
-                    self.page = Page::Home;
-                }
+                self.create_named(name)?;
             }
             ZOOM_GRID if self.page == Page::Grid => e.grid_expanded = !e.grid_expanded,
             GRID => {
@@ -891,6 +903,32 @@ impl Window {
             } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
                 break;
             }
+            if m.hwnd == hwnd && m.message == web::ACTION {
+                match m.wParam as u32 {
+                    web::FAILED if web::current(m.lParam as u64) => web::fail(hwnd),
+                    web::INPUT => {
+                        if let Some(action) = web::next() {
+                            self.app.notice = None;
+                            if self.app.guard_only {
+                                self.app.minimal(false)
+                            }
+                            if let Err(err) = self.input(&action) {
+                                self.app.say(err)
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                self.refresh(false);
+                continue;
+            }
+            if web::active()
+                && (m.hwnd != hwnd || matches!(m.message, WM_KEYDOWN | WM_CHAR | WM_KEYUP))
+            {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+                continue;
+            }
             if let Some(action) = finder::Finder::<u32>::route(&mut finder, &m) {
                 if let Some(mut id) = action {
                     if id >= TEMPLATE_RESULT {
@@ -988,6 +1026,7 @@ impl Window {
                 if id == MINIMAL {
                     self.app.minimal(!self.app.guard_only);
                     ShowWindow(hwnd, SW_HIDE);
+                    dashboard::release();
                     release_grid_icons();
                     self.refresh(false);
                     continue;
@@ -997,7 +1036,12 @@ impl Window {
                 }
                 if id == HIDE {
                     ShowWindow(hwnd, SW_HIDE);
+                    dashboard::release();
                     release_grid_icons();
+                    continue;
+                }
+                if id == REFLOW && web::active() {
+                    web::resize(hwnd);
                     continue;
                 }
                 if id == REFLOW {
@@ -1158,6 +1202,7 @@ impl Window {
             tray(hwnd, NIM_DELETE, "");
             self.app.release(uninstall);
         }
+        dashboard::release();
         DestroyWindow(hwnd);
     }
 }

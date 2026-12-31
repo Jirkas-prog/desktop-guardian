@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.11.0"
+  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.12.0"
            UpgradeCode="D4E57C17-409F-47D0-BF2E-FDFAB596DB65" Scope="perUser"
            Language="1033" Codepage="1250" InstallerVersion="500">
     <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="A newer version of Desktop Guardian is already installed." />
@@ -17,6 +17,7 @@
         <Directory Id="INSTALLDIR" Name="DesktopGuardian">
           <Component Id="Application" Guid="85AE58E1-D08E-4F47-AEF3-702D2C44B6D7">
             <File Id="GuardianExe" Name="DesktopGuardian.exe" Source="$(var.AppExe)" KeyPath="no"/>
+            <File Id="WebLoader" Name="WebView2Loader.dll" Source="$(var.WebLoader)" KeyPath="no"/>
             <RegistryValue Root="HKCU" Key="Software\DesktopGuardian" Name="Installed"
                            Type="integer" Value="1" KeyPath="yes" />
             <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Desktop Guardian"

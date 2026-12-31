@@ -2,6 +2,10 @@
 
 [Overview](../README.md) · [User guide](USER-GUIDE.md)
 
+## Dashboard tests
+
+The settings window hosts `src/ui` in WebView2. `src/window/dashboard.rs` supplies display snapshots and validates edits. Keep the matching x64 `WebView2Loader.dll` next to the executable. Run `cargo test --locked --release dashboard_windows -- --ignored` for the hidden WebView2 test with two simulated monitors. Set `APP_CAPTURE` to a temporary directory to save screenshots. This test does not rearrange desktop icons.
+
 ## Quick menu and sign-in
 
 Left-click the blue owl to restore the window. Right-click to open the native text menu. The desktop command `/quick` opens a separate modeless tool window in `src/quick.rs`. Its UI thread receives a snapshot of the profile, language and theme. It hides the window before posting an action back to the main thread, which owns the desktop COM objects. Native dropdowns in the main window can run a nested message loop. The main thread defers commands received inside that loop until it can safely handle them.

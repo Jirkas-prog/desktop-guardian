@@ -2,6 +2,10 @@
 
 [Overview](../README.md) · [Grid](#choose-your-grid) · [Zones](#choose-where-new-icons-go) · [Wallpaper](#color-waves) · [Review moves](#review-and-reverse-moves) · [Visibility](#hide-and-show-icons) · [Undo and redo](#undo-and-redo) · [Layouts](#create-a-second-profile) · [Settings profiles](#settings-profiles) · [Import and export](#export-and-import-a-layout) · [Quick actions](#quick-actions) · [Recovery](#recover-an-earlier-layout) · [Troubleshooting](#troubleshooting)
 
+## Find a layout
+
+Press **Ctrl+K** to find a page. On the monitor overview, choose **Edit** below either orientation to open its grid. The active badge identifies the orientation Windows is using. The waves in the small overview are illustrative. Use the background preview to check your wallpaper. To plan for a display you do not have connected, create a layout profile.
+
 ## Design a layout offline
 
 1. Maximize the window or drag an edge. Select **Layout profiles** on the left. **Layouts** controls the live desktop. **Settings profiles** stores preferences.
