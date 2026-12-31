@@ -65,7 +65,7 @@ pub const FIRST_ICON: u32 = 60;
 pub const LAST_ICON: u32 = 64;
 pub const PER_PAGE: usize = 5;
 pub const PICK: u32 = 200_000;
-pub const GRID_BOX: [i32; 4] = [49, 160, 358, 174];
+pub const GRID_BOX: [i32; 4] = [49, 154, 358, 184];
 pub const PROFILE_BASE: u32 = 1000;
 pub const HISTORY_BASE: u32 = 100_000;
 pub const THEME_BASE: u32 = 500;
@@ -91,6 +91,16 @@ pub const USE_WAVES: u32 = 101;
 pub const RESET_COLORS: u32 = 102;
 pub const APPLY_COLORS: u32 = 103;
 pub const MOVED: u32 = 104;
+pub const PLANS: u32 = 113;
+pub const PLAN_NEW: u32 = 114;
+pub const PLAN_PREV: u32 = 115;
+pub const PLAN_NEXT: u32 = 116;
+pub const PLAN_DELETE: u32 = 117;
+pub const PLAN_WIDE: u32 = 118;
+pub const PLAN_TALL: u32 = 119;
+pub const PLAN_RATIO: u32 = 120;
+pub const PLAN_APPLY: u32 = 121;
+pub const RATIO_BASE: u32 = 400;
 pub const DISPLAY_PICK: u32 = 112;
 pub const DISPLAY_BASE: u32 = 600;
 fn address(cell: crate::grid::Cell, multi: bool) -> String {
@@ -108,6 +118,8 @@ fn address(cell: crate::grid::Cell, multi: bool) -> String {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
+    Templates,
+    NewTemplate,
     Home,
     Grid,
     Icons,
@@ -124,6 +136,43 @@ type Color = u32;
 type Area = [i32; 4];
 
 #[test]
+fn navigation_and_grid_fit_at_different_aspect_ratios() {
+    let mut e = Engine::new(Default::default(), Default::default(), true);
+    e.preview_displays();
+    e.create_template("Test").unwrap();
+    for lang in [Language::Cs, Language::En] {
+        e.store.language = lang;
+        for (w, h) in [(980, 574), (1520, 826), (1110, 1400), (2340, 870)] {
+            let v = crate::viewport::Viewport { scale: 96, w, h };
+            let plan = e.template().unwrap();
+            let [_, _, width, height] = plan.map(v);
+            let (a, b) = plan.aspect();
+            assert!((width * b - height * a).abs() <= a.max(b));
+            for page in [
+                Page::Templates,
+                Page::Home,
+                Page::Grid,
+                Page::Settings,
+                Page::Icons,
+                Page::Waves,
+            ] {
+                let mut f = Frame::compose(&e, page, v.scale);
+                f.arrange(&e, page, v);
+                let mut ids = std::collections::BTreeSet::new();
+                for btn in f.buttons {
+                    let [x, y, bw, bh] = btn.area;
+                    assert!(
+                        x >= 0 && y >= 0 && x + bw <= w && y + bh <= h && ids.insert(btn.id),
+                        "{}",
+                        btn.id
+                    );
+                }
+                assert!(ids.contains(&PLANS));
+            }
+        }
+    }
+}
+#[test]
 fn display_selector_and_maps_fit_both_languages_and_scales() {
     let mut e = Engine::new(Default::default(), Default::default(), true);
     e.preview_displays();
@@ -131,62 +180,474 @@ fn display_selector_and_maps_fit_both_languages_and_scales() {
         e.store.language = language;
         for dpi in [96, 120, 144, 168, 192, 216] {
             let frame = Frame::compose(&e, Page::Home, dpi);
-            let pick = frame.buttons.iter().find(|b| b.id == DISPLAY_PICK).unwrap();
-            assert!(pick.caption.contains(language.get(Portrait)));
+            assert!(frame.buttons.iter().any(|b| b.id == EDIT_SECOND));
             let waves = Frame::compose(&e, Page::Waves, dpi);
             assert!(waves
                 .buttons
                 .iter()
-                .any(|b| b.id == DISPLAY_PICK && b.caption == pick.caption));
+                .any(|b| b.id == DISPLAY_PICK && b.caption.contains(language.get(Portrait))));
             assert!(waves
                 .items
                 .iter()
                 .any(|item| matches!(item, Item::Bitmap(_, _, w, h) if w<h)));
             let maps = previews(&e);
             let [x, y, w, h] = maps[1].1;
-            assert!(w < h && maps[0].1[0] + maps[0].1[2] < x);
-            assert!(px(y, dpi) > px(pick.area[1] + pick.area[3], dpi));
-            assert!(px(x + w, dpi) <= px(428, dpi));
+            assert!(maps[0].1[0] + maps[0].1[2] < x);
+            let [a, _, bw, _] = side_area(maps[1].1, false);
+            assert!(a + bw < side_area(maps[1].1, true)[0]);
+            assert!(px(y, dpi) > px(126, dpi));
+            assert!(px(x + w, dpi) <= px(756, dpi));
             assert!(px(y + h, dpi) <= px(332, dpi));
         }
     }
 }
 
-pub fn fit_grid(area: Area, display: Option<&crate::displays::Display>) -> Area {
-    let Some(d) = display.filter(|d| d.portrait) else {
-        return area;
+#[test]
+fn paired_cards_zoom_and_wallpaper_keep_monitor_geometry() {
+    let mut e = Engine::new(Default::default(), Default::default(), true);
+    e.preview_displays();
+    let v = crate::viewport::Viewport {
+        scale: 96,
+        w: 1700,
+        h: 780,
     };
-    let [x, y, w, h] = area;
-    let width = (h * d.grid.width / d.grid.height.max(1)).clamp(74, w);
-    [x + (w - width) / 2, y, width, h]
+    let mut frame = Frame::compose(&e, Page::Home, v.scale);
+    frame.arrange(&e, Page::Home, v);
+    let shapes: Vec<_> = frame
+        .items
+        .iter()
+        .filter_map(|item| {
+            if let Item::Bitmap([_, _, w, h], ..) = item {
+                Some(w > h)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(shapes, [true, false, true, false]);
+    for portrait in [false, true] {
+        e.choose_side(portrait).unwrap();
+        e.grid_expanded = false;
+        let small = editor_area(&e, Page::Grid, v).unwrap();
+        e.grid_expanded = true;
+        let big = editor_area(&e, Page::Grid, v).unwrap();
+        assert_eq!(big[3] > big[2], portrait);
+        assert!(big[3] > small[3]);
+        let s = e.draft.spec();
+        assert_eq!(cell_at(big, s, (big[0] + 10, big[1] + 9)), Some((0, 0)));
+        assert_eq!(
+            cell_at(big, s, (big[0] + big[2] - 11, big[1] + big[3] - 10)),
+            Some((s.columns - 1, s.rows - 1))
+        );
+        assert!(cell_at(big, s, (big[0], big[1])).is_none());
+        e.preview_other = e.portrait(e.panel) != portrait;
+        for page in [Page::Waves, Page::Colors] {
+            let mut f = Frame::compose(&e, page, v.scale);
+            f.arrange(&e, page, v);
+            let [_, _, w, h] = f
+                .items
+                .iter()
+                .find_map(|i| {
+                    if let Item::Bitmap(a, ..) = i {
+                        Some(*a)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+            let (mw, mh) = crate::waves::preview_size(&e);
+            assert!((w * mh - h * mw).abs() < 3 * mw.max(mh));
+        }
+    }
 }
 
 // Use the very same rectangles for drawing and hit testing.
-pub fn previews(e: &Engine) -> Vec<(usize, Area)> {
-    let area = [50, 155, 378, 177];
-    if e.displays.len() != 2 {
-        return vec![(e.panel, fit_grid(area, e.displays.get(e.panel)))];
+pub const EDIT_MONITOR: u32 = 122;
+pub const EDIT_SECOND: u32 = 123;
+pub const LAYOUTS_CARD: u32 = 124;
+pub const ZONE_CARD: u32 = 125;
+pub const WALL_CARD: u32 = 126;
+pub const GUIDE: u32 = 127;
+pub const GO_WAVES: u32 = 128;
+pub const GO_ZONE: u32 = 129;
+pub const GO_PRESETS: u32 = 130;
+pub const ZOOM_GRID: u32 = 131;
+
+fn sections(e: &Engine, page: Page) -> [(u32, &'static str, &'static str, bool); 9] {
+    let t = |key| e.store.language.get(key);
+    let cs = e.store.language == Language::Cs;
+    [
+        (
+            HOME,
+            t(Overview),
+            "\u{e80f}",
+            matches!(page, Page::Home | Page::Create),
+        ),
+        (GRID, t(GridTitle), "\u{e80a}", page == Page::Grid),
+        (ICONS, t(Visibility), "\u{e7b3}", page == Page::Icons),
+        (ZONE, t(ZoneTitle), "\u{e707}", page == Page::Area),
+        (
+            WAVES,
+            if cs { "Pozadí" } else { "Wallpaper" },
+            "\u{e91b}",
+            matches!(page, Page::Waves | Page::Colors),
+        ),
+        (
+            PLANS,
+            t(Templates),
+            "\u{e81e}",
+            matches!(page, Page::Templates | Page::NewTemplate),
+        ),
+        (
+            PRESETS,
+            t(Presets),
+            "\u{e8b7}",
+            matches!(page, Page::Presets | Page::SavePreset),
+        ),
+        (CONFIG, t(Settings), "\u{e713}", page == Page::Settings),
+        (
+            GUIDE,
+            if cs { "Nápověda" } else { "Help" },
+            "\u{e897}",
+            false,
+        ),
+    ]
+}
+pub fn commands(e: &Engine) -> Vec<(String, u32)> {
+    let mut list: Vec<_> = sections(e, Page::Home)
+        .map(|(id, s, _, _)| (s.to_string(), id))
+        .into();
+    for (text, id) in [
+        (WaveTitle, WAVES),
+        (GridSetup, GRID),
+        (Zone, ZONE),
+        (Startup, CONFIG),
+        (Import, HOME),
+        (Export, HOME),
+        (NewProfile, PLANS),
+        (History, HOME),
+    ] {
+        list.push((e.store.language.get(text).into(), id));
     }
-    let aspect = |index: usize| {
-        let g = e.displays[index].grid;
-        (g.width as f64 / g.height.max(1) as f64).clamp(0.5, 2.4)
-    };
-    let h = (356.0 / (aspect(0) + aspect(1))).min(137.0);
-    let widths = [
-        (h * aspect(0)).round() as i32,
-        (h * aspect(1)).round() as i32,
-    ];
-    let mut order = [0, 1];
-    order.sort_by_key(|&i| (e.displays[i].grid.left, e.displays[i].grid.top));
-    let mut x = 50 + (378 - widths.iter().sum::<i32>() - 18) / 2;
-    order
-        .into_iter()
+    for (i, p) in e.store.templates.iter().enumerate() {
+        list.push((
+            format!("{} · {}", e.store.language.get(Templates), p.name),
+            TEMPLATE_RESULT + i as u32,
+        ));
+    }
+    list
+}
+pub const TEMPLATE_RESULT: u32 = 300_000;
+
+pub fn preview_slots(e: &Engine) -> std::ops::Range<usize> {
+    let count = e.displays.len().max(1);
+    let start = (e.panel / 2 * 2).min(count - 1);
+    start..(start + 2).min(count)
+}
+pub fn previews(e: &Engine) -> Vec<(usize, Area)> {
+    preview_slots(e)
         .map(|i| {
-            let rect = [x, 162 + (137 - h as i32) / 2, widths[i], h as i32];
-            x += widths[i] + 18;
-            (i, rect)
+            let [x, y, w, h] = card_area(e, i);
+            (i, [x + 12, y + 46, w - 24, h - 56])
         })
         .collect()
+}
+fn card_area(e: &Engine, index: usize) -> Area {
+    let single = preview_slots(e).len() == 1;
+    [
+        28 + 372 * (index - preview_slots(e).start) as i32,
+        84,
+        if single { 728 } else { 356 },
+        242,
+    ]
+}
+pub fn side_area(area: Area, portrait: bool) -> Area {
+    let [x, y, w, h] = area;
+    let split = w * 60 / 100;
+    if portrait {
+        [x + split + 4, y, w - split - 4, h]
+    } else {
+        [x, y, split - 4, h]
+    }
+}
+fn aspect_box([x, y, w, h]: Area, ratio: f64) -> Area {
+    let mw = w.min((h as f64 * ratio).round() as i32).max(22);
+    let mh = h.min((mw as f64 / ratio).round() as i32).max(20);
+    [x + (w - mw) / 2, y + (h - mh) / 2, mw, mh]
+}
+fn display_ratio(e: &Engine, index: usize, portrait: bool) -> f64 {
+    let wide = e
+        .displays
+        .get(index)
+        .map(|d| {
+            let g = d.grid;
+            g.width.max(g.height) as f64 / g.width.min(g.height).max(1) as f64
+        })
+        .unwrap_or(16. / 9.)
+        .clamp(1., 3.6);
+    if portrait {
+        1. / wide
+    } else {
+        wide
+    }
+}
+pub fn editor_area(e: &Engine, page: Page, v: crate::viewport::Viewport) -> Option<Area> {
+    match page {
+        Page::Templates => Some(e.template()?.map(v)),
+        Page::Grid => Some(aspect_box(
+            v.area(if e.grid_expanded {
+                [42, 123, 700, 270]
+            } else {
+                GRID_BOX
+            }),
+            display_ratio(e, e.panel, e.portrait(e.panel) ^ e.editing_other),
+        )),
+        Page::Area => Some(aspect_box(
+            v.area(ZONE_BOX),
+            display_ratio(e, 0, e.portrait(0) ^ e.preview_other),
+        )),
+        _ => None,
+    }
+}
+pub fn cell_at(
+    [x, y, w, h]: Area,
+    s: crate::grid::GridSpec,
+    (a, b): (i32, i32),
+) -> Option<crate::grid::Cell> {
+    let dx = a - x - 10;
+    let dy = b - y - 9;
+    if (0..w - 20).contains(&dx) && (0..h - 18).contains(&dy) {
+        Some((dx * s.columns / (w - 20), dy * s.rows / (h - 18)))
+    } else {
+        None
+    }
+}
+
+// The map is schematic. Cache the decoration independently of live icon positions.
+fn waves() -> Vec<u32> {
+    static WAVES_MAP: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
+    WAVES_MAP
+        .get_or_init(|| {
+            let mut pixels = vec![0; 384 * 160];
+            for x in 0..384 {
+                let t = x as f64 / 384.;
+                for y in 0..160 {
+                    let v = ((1. - y as f64 / 160.) * 26. + t * 22.) as u32;
+                    pixels[y * 384 + x] = 0x0b2548 + v * 0x000102;
+                }
+                for i in 0..18 {
+                    let y =
+                        (58. + (t * 7. + i as f64 * 0.09).sin() * 32. + i as f64 * 2.7) as usize;
+                    pixels[y * 384 + x] = 0x12528a + i * 0x020304;
+                }
+            }
+            pixels
+        })
+        .clone()
+}
+
+impl Frame {
+    fn overview(&mut self, e: &Engine) {
+        use crate::grid::Region;
+        let p = self.p;
+        let l = e.store.language;
+        let cs = l == Language::Cs;
+        let t = |k| l.get(k);
+        self.label([28, 9, 355, 36], t(Overview), 25, 650, p.ink);
+        self.label(
+            [28, 45, 366, 24],
+            if cs {
+                "Rozmístění ikon na připojených monitorech"
+            } else {
+                "Icons on your connected displays"
+            },
+            14,
+            400,
+            p.muted,
+        );
+        self.button(RESTORE, [406, 18, 142, 40], t(Restore), Style::Normal);
+        self.button(UPDATE, [558, 18, 198, 40], t(Update), Style::Primary);
+        let full = e.store.active();
+        for (index, area) in previews(e) {
+            let [x, y, w, h] = card_area(e, index);
+            let on = index == e.panel;
+            self.panel([x, y, w, h]);
+            if on {
+                self.fill([x + 8, y, w - 16, 2], 1, p.link);
+            }
+            self.label(
+                [x + 15, y + 6, 30, 35],
+                if index == 0 { "\u{e7f8}" } else { "\u{e7f4}" },
+                19,
+                ICON_FONT,
+                p.link,
+            );
+            let name = format!("{} {}", t(Monitor), index + 1);
+            if on && e.displays.len() > 2 {
+                self.button(
+                    DISPLAY_PICK,
+                    [x + 42, y + 5, w - 244, 35],
+                    name,
+                    Style::Select,
+                );
+            } else {
+                self.label([x + 44, y + 6, w - 240, 35], name, 16, 650, p.ink);
+            }
+            self.right(
+                [x + w - 193, y + 5, 91, 36],
+                if index == 0 {
+                    t(PrimaryDisplay)
+                } else if cs {
+                    "Rozšíření"
+                } else {
+                    "Extended"
+                },
+                13,
+                p.link,
+            );
+            self.button(
+                EDIT_MONITOR + (index - preview_slots(e).start) as u32,
+                [x + w - 94, y + 6, 82, 33],
+                if cs { "Upravit" } else { "Edit grid" },
+                Style::Normal,
+            );
+            let current = e.portrait(index);
+            for portrait in [false, true] {
+                let [a, b, c, h] = side_area(area, portrait);
+                let active = portrait == current;
+                self.items.push(Item::Box(
+                    [a, b, c, h],
+                    8,
+                    if active { p.tint } else { p.bg },
+                    if active { p.indicator } else { p.line },
+                ));
+                let label = if portrait { t(Portrait) } else { t(Landscape) };
+                self.items.push(Item::Label(
+                    [a + 3, b + h - 49, c - 6, 23],
+                    if active {
+                        format!("●  {label}")
+                    } else {
+                        label.into()
+                    },
+                    14,
+                    600,
+                    if active { p.link } else { p.ink },
+                    DT_CENTER,
+                ));
+            }
+        }
+        let zone = match e.store.spec().destination(e.store.corner) {
+            Region::Custom { .. } => CustomZone,
+            Region::UpperRight => RightCorner,
+            Region::Center => CenterZone,
+            Region::Nearby => NearbyZone,
+        };
+        for (i, (id, name, hint, glyph)) in [
+            (
+                LAYOUTS_CARD,
+                if cs { "Rozložení" } else { "Layouts" },
+                t(Templates),
+                "\u{e81e}",
+            ),
+            (ZONE_CARD, t(ZoneTitle), t(zone), "\u{e707}"),
+            (
+                WALL_CARD,
+                if cs { "Pozadí" } else { "Wallpaper" },
+                t(WaveTitle),
+                "\u{e91b}",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.button(
+                id,
+                [28 + 246 * i as i32, 338, 236, 64],
+                name,
+                Style::Tile(glyph, hint),
+            );
+        }
+        self.button(
+            PROFILE,
+            [28, 414, 244, 39],
+            full.map(|l| l.title(e.store.language))
+                .unwrap_or(t(ActiveProfile)),
+            Style::Select,
+        );
+        self.button(HISTORY, [283, 414, 118, 39], t(History), Style::Normal);
+        self.button(IMPORT, [412, 414, 166, 39], t(Import), Style::Normal);
+        self.button(EXPORT, [590, 414, 166, 39], t(Export), Style::Normal);
+    }
+
+    fn home_maps(&mut self, e: &Engine, v: crate::viewport::Viewport) {
+        let Some(full) = e.store.active() else { return };
+        for (index, area) in previews(e) {
+            if index > full.extra.len() {
+                continue;
+            }
+            let current = e.portrait(index);
+            for portrait in [false, true] {
+                let [a, b, c, h] = side_area(area, portrait);
+                let layout = if current == portrait {
+                    full.panel(index)
+                } else {
+                    match e.store.other_panel(index, current) {
+                        Ok(layout) => layout,
+                        Err(err) => {
+                            self.grid_error = Some(err);
+                            continue;
+                        }
+                    }
+                };
+                let spec = layout.grid.unwrap_or_default();
+                let bounds = aspect_box(
+                    v.area([a + 8, b + 7, c - 16, h - 59]),
+                    display_ratio(e, index, portrait),
+                );
+                self.colors = e.store.palette(index).colors.map(|c| c.color());
+                let start = self.items.len();
+                self.map(
+                    e,
+                    bounds,
+                    spec,
+                    &layout,
+                    (index == 0).then(|| spec.destination(e.store.corner)),
+                    None,
+                );
+                self.items[start] = Item::Bitmap(bounds, waves(), 384, 160);
+                self.items.push(Item::Label(
+                    v.area([a + 1, b + h - 27, c - 2, 23]),
+                    format!(
+                        "{} × {}  ·  {}",
+                        spec.columns,
+                        spec.rows,
+                        e.store.language.icons(layout.icons.len())
+                    ),
+                    12,
+                    500,
+                    self.p.muted,
+                    DT_CENTER,
+                ));
+            }
+        }
+    }
+    fn side_buttons(&mut self, e: &Engine, portrait: bool, area: Area) {
+        let [x, y, w, h] = area;
+        let l = e.store.language;
+        let half = (w - 8) / 2;
+        self.button(
+            PLAN_WIDE,
+            [x, y, half, h],
+            l.get(Landscape),
+            Style::Choice(!portrait),
+        );
+        self.button(
+            PLAN_TALL,
+            [x + half + 8, y, half, h],
+            l.get(Portrait),
+            Style::Choice(portrait),
+        );
+    }
 }
 #[derive(Clone, Copy)]
 struct Palette {
@@ -215,15 +676,15 @@ impl Palette {
                 blue: true,
                 header: 0x091d40,
                 pressed: 0x205791,
-                indicator: 0x8bc4ff,
-                bg: 0x101621,
-                card: 0x192333,
-                ink: 0xf2f6ff,
-                muted: 0xbdcde4,
-                line: 0x435875,
-                accent: 0x154989,
-                tint: 0x233f60,
-                link: 0x9fceff,
+                indicator: 0x91caff,
+                bg: 0x0b0e13,
+                card: 0x141922,
+                ink: 0xf0f4fc,
+                muted: 0xa6b0c1,
+                line: 0x28313f,
+                accent: 0x1865ca,
+                tint: 0x1b2c41,
+                link: 0x91caff,
                 dark,
             }
         } else {
@@ -232,18 +693,18 @@ impl Palette {
                 header: 0x0e459c,
                 pressed: 0x104ca4,
                 indicator: 0x155fd2,
-                bg: if theme != Theme::Light {
+                bg: if theme == Theme::Blue {
                     0xe9f2ff
                 } else {
-                    0xf1f5fb
+                    0xf3f6fb
                 },
                 card: 0xffffff,
-                ink: 0x112746,
-                muted: 0x485f7e,
-                line: 0xd6e0ef,
-                accent: 0x155fd2,
-                tint: 0xe6efff,
-                link: 0x1157bb,
+                ink: 0x12223f,
+                muted: 0x4f627d,
+                line: 0xd6dfea,
+                accent: 0x1865ca,
+                tint: 0xe5effe,
+                link: 0x0d59b5,
                 dark,
             }
         }
@@ -251,6 +712,7 @@ impl Palette {
 }
 
 enum Item {
+    Shortcut(Area, std::rc::Rc<crate::grid_icons::Glyph>),
     Brand(Area),
     Bitmap(Area, Vec<u32>, i32, i32),
     Box(Area, i32, Color, Color),
@@ -258,7 +720,9 @@ enum Item {
 }
 #[derive(Clone, Copy)]
 enum Style {
-    Tab(bool),
+    Tile(&'static str, &'static str),
+    Nav(bool, &'static str),
+    Find,
     Close,
     Primary,
     Normal,
@@ -285,10 +749,27 @@ struct Frame {
 }
 thread_local! {static FRAME:RefCell<Option<Frame>>=const{RefCell::new(None)};}
 
+pub fn release_grid_icons() {
+    crate::grid_icons::clear();
+    FRAME.with_borrow_mut(|frame| {
+        if let Some(frame) = frame {
+            frame.items.retain(|i| !matches!(i, Item::Shortcut(..)));
+        }
+    });
+}
 impl Frame {
     fn panel(&mut self, area: Area) {
         self.items
-            .push(Item::Box(area, 14, self.p.card, self.p.line));
+            .push(Item::Box(area, 10, self.p.card, self.p.line));
+        self.fill(
+            [area[0] + 8, area[1], area[2] - 16, 2],
+            1,
+            if self.p.dark {
+                self.p.tint
+            } else {
+                self.p.line
+            },
+        );
     }
     fn fill(&mut self, area: Area, r: i32, color: Color) {
         self.items.push(Item::Box(area, r, color, color));
@@ -311,6 +792,7 @@ impl Frame {
     }
     fn map(
         &mut self,
+        e: &Engine,
         [x, y, w, h]: Area,
         spec: crate::grid::GridSpec,
         layout: &crate::model::Layout,
@@ -359,24 +841,93 @@ impl Frame {
                 self.fill([u - 1, v - 1, 2, 2], 1, 0x4072aa);
             }
         }
-        let side = (iw / cols)
-            .min(ih / rows)
-            .min((spec.size / 5).clamp(5, 15))
-            .max(2);
-        for (id, &(col, row)) in cells {
+        let pitch = (iw / cols).min(ih / rows);
+        let side = (pitch - if pitch < 10 { 1 } else { 2 }).clamp(2, 34);
+        let dragging = e.drag.as_ref().filter(|_| selection.is_some());
+        // Draw the dragged shortcut last so it stays visible over the swap target.
+        let mut tile = |id: &str, (col, row): (i32, i32)| {
             if !spec.contains((col, row)) {
-                continue;
+                return;
             }
             let (u, v) = point(col, row);
-            self.fill(
-                [u - side / 2, v - side / 2, side, side],
-                2,
-                if selection == Some((col, row)) {
-                    0x092e65
+            let area = [u - side / 2, v - side / 2, side, side];
+            let state = layout.state(id);
+            if side < 7 {
+                let color = if state == 0 {
+                    0x9fe5ff
                 } else {
-                    self.colors[layout.state(id)]
-                },
-            );
+                    self.colors[state]
+                };
+                self.fill(area, 1, color);
+                return;
+            }
+            if let Some(glyph) = crate::grid_icons::get(e, id) {
+                self.items.push(Item::Shortcut(area, glyph));
+            } else {
+                let name = e.name(id);
+                let shade = name
+                    .bytes()
+                    .fold(0usize, |x, b| x.wrapping_mul(31).wrapping_add(b as usize))
+                    % 6;
+                let bg = [0x2393ef, 0x087ca3, 0x315eae, 0x7047b5, 0x16865d, 0x203659][shade];
+                self.fill(area, (side / 4).max(1), bg);
+                if side >= 9 {
+                    let symbol = if e.preview {
+                        Some(match name {
+                            "Calendar" => "\u{e787}",
+                            "Camera" => "\u{e722}",
+                            "Documents" => "\u{e8a5}",
+                            "Gallery" | "Photos" => "\u{eb9f}",
+                            "Mail" => "\u{e715}",
+                            "Maps" => "\u{e707}",
+                            "Music" => "\u{e8d6}",
+                            "Design" | "Paint" => "\u{e790}",
+                            "Tasks" => "\u{e73e}",
+                            "Downloads" => "\u{e896}",
+                            "Finances" => "\u{e8c7}",
+                            "Projects" => "\u{e8b7}",
+                            _ => [
+                                "\u{e8a5}", "\u{e70f}", "\u{e8b7}", "\u{e946}", "\u{e734}",
+                                "\u{e8fd}",
+                            ][shade],
+                        })
+                    } else {
+                        None
+                    };
+                    let text = symbol
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| name.chars().take(1).collect());
+                    self.items.push(Item::Label(
+                        area,
+                        text,
+                        side * 3 / 4,
+                        if symbol.is_some() { ICON_FONT } else { 600 },
+                        0xffffff,
+                        DT_CENTER,
+                    ));
+                }
+            }
+            if state != 0 && side >= 6 {
+                let marker = (side / 2).clamp(4, 10);
+                self.fill(
+                    [
+                        u + side / 2 - marker + 1,
+                        v + side / 2 - marker + 1,
+                        marker,
+                        marker,
+                    ],
+                    marker,
+                    self.colors[state],
+                );
+            }
+        };
+        for (id, &cell) in cells {
+            if dragging.is_none_or(|(drag, _)| id != drag) {
+                tile(id, cell);
+            }
+        }
+        if let (Some((id, _)), Some(cell)) = (dragging, selection) {
+            tile(id, cell);
         }
     }
 
@@ -384,15 +935,33 @@ impl Frame {
         let t = |key| e.store.language.get(key);
         let p = self.p;
         self.panel([28, 98, 728, 356]);
-        self.label(
-            [49, 110, 360, 40],
-            t(if edit { ColorPage } else { WaveTitle }),
-            19,
-            650,
-            p.ink,
+        self.side_buttons(
+            e,
+            e.portrait(e.panel) ^ e.preview_other,
+            [49, 109, if edit { 282 } else { 407 }, 37],
         );
-        let Some(ref l) = e.store.active().map(|l| l.wall_panel(e.panel, &e.live)) else {
+        let Some(l) = e.store.active().and_then(|l| {
+            if e.preview_other {
+                e.store
+                    .other_panel(e.panel, e.portrait(e.panel))
+                    .ok()
+                    .map(|panel| panel.wall_panel(0, &e.live))
+            } else {
+                Some(l.wall_panel(e.panel, &e.live))
+            }
+        }) else {
             return;
+        };
+        let monitor_label = if e.preview_other {
+            format!(
+                "{} {}/{}  ·  {}",
+                t(Monitor),
+                e.panel + 1,
+                e.displays.len(),
+                t(WavePreview)
+            )
+        } else {
+            e.display_name(e.panel)
         };
         let palette = if edit {
             e.palette
@@ -411,7 +980,7 @@ impl Frame {
         area = [x + (bw - w) / 2, y + (bh - h) / 2, w, h];
         let w = px(area[2], self.scale);
         let h = px(area[3], self.scale);
-        match crate::waves::preview(e, l, palette, w as usize, h as usize, edit) {
+        match crate::waves::preview(e, &l, palette, w as usize, h as usize, edit) {
             Ok(pixels) => self.items.push(Item::Bitmap(area, pixels, w, h)),
             Err(err) => {
                 self.grid_error = Some(err);
@@ -421,15 +990,9 @@ impl Frame {
         let labels = [SortedLegend, MovedLegend, PendingLegend];
         if edit {
             if e.displays.len() > 1 {
-                self.label(
-                    [350, 110, 220, 40],
-                    e.display_name(e.panel),
-                    14,
-                    600,
-                    p.link,
-                );
+                self.label([352, 110, 196, 40], monitor_label, 14, 600, p.link);
             }
-            self.right([194, 110, 137, 40], t(Demo), 14, p.link);
+            self.right([400, 18, 351, 40], t(Demo), 14, p.link);
             self.right([552, 110, 181, 40], t(Saturation), 14, p.muted);
             for (i, key) in labels.into_iter().enumerate() {
                 let c = palette.colors[i];
@@ -504,7 +1067,7 @@ impl Frame {
             );
         } else {
             self.right(
-                [258, 110, 198, 40],
+                [400, 18, 351, 40],
                 t(if e.sample > 0 { Demo } else { WavePreview }),
                 14,
                 p.link,
@@ -513,7 +1076,7 @@ impl Frame {
                 self.button(
                     DISPLAY_PICK,
                     [477, 107, 256, 40],
-                    e.display_name(e.panel),
+                    monitor_label,
                     Style::Select,
                 );
             } else {
@@ -709,6 +1272,210 @@ impl Frame {
             );
         }
     }
+    fn templates(&mut self, e: &Engine) {
+        let t = |key| e.store.language.get(key);
+        let p = self.p;
+        self.panel([28, 98, 728, 356]);
+        self.button(PLAN_NEW, [576, 111, 157, 39], t(NewProfile), Style::Primary);
+        let Some(plan) = e.template() else {
+            self.label([50, 116, 505, 42], t(Templates), 23, 650, p.ink);
+            self.label([50, 195, 676, 42], t(PlanIntro), 19, 600, p.ink);
+            self.label([50, 244, 676, 42], t(PlanSeed), 15, 400, p.muted);
+            return;
+        };
+        let n = e.store.templates.len();
+        self.button(
+            PLAN_PREV,
+            [49, 111, 42, 39],
+            "‹",
+            if n > 1 {
+                Style::Normal
+            } else {
+                Style::Disabled
+            },
+        );
+        self.label(
+            [104, 110, 299, 40],
+            format!("{} / {}   {}", e.template_index + 1, n, plan.name),
+            17,
+            650,
+            p.ink,
+        );
+        self.button(
+            PLAN_NEXT,
+            [408, 111, 42, 39],
+            "›",
+            if n > 1 {
+                Style::Normal
+            } else {
+                Style::Disabled
+            },
+        );
+        self.button(PLAN_DELETE, [458, 111, 108, 39], t(Remove), Style::Quiet);
+
+        let (x, y) = e.template_cell;
+        let icon = plan
+            .cells
+            .iter()
+            .find(|(_, v)| **v == (x, y))
+            .map(|(k, _)| e.name(k))
+            .unwrap_or(t(EmptyCell));
+        self.label(
+            [49, 384, 355, 33],
+            format!("{} × {}   ·   {}", x + 1, y + 1, icon),
+            15,
+            600,
+            p.ink,
+        );
+        self.label(
+            [49, 415, 362, 26],
+            t(if e.template_move.is_some() {
+                PlanMove
+            } else {
+                PlanCell
+            }),
+            14,
+            400,
+            p.muted,
+        );
+        self.side_buttons(e, plan.portrait, [49, 163, 360, 37]);
+        self.label(
+            [427, 164, 309, 38],
+            format!(
+                "{} × {}  ·  {}",
+                plan.spec.columns,
+                plan.spec.rows,
+                e.store.language.icons(plan.cells.len())
+            ),
+            16,
+            600,
+            p.link,
+        );
+        let (a, b) = plan.aspect();
+        self.label([427, 211, 154, 38], t(PlanRatio), 15, 600, p.ink);
+        self.button(
+            PLAN_RATIO,
+            [583, 211, 150, 38],
+            format!("{} : {}", a, b),
+            Style::Select,
+        );
+        for (i, (key, value, dec, inc)) in [
+            (Column, plan.spec.columns, 44, 45),
+            (Row, plan.spec.rows, 46, 47),
+            (IconSize, plan.spec.size, 48, 49),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 258 + i as i32 * 44;
+            self.label([427, y, 150, 36], t(key), 15, 600, p.ink);
+            self.button(dec, [583, y, 42, 36], "−", Style::Normal);
+            self.items.push(Item::Label(
+                [625, y, 66, 36],
+                value.to_string(),
+                16,
+                600,
+                p.ink,
+                DT_CENTER,
+            ));
+            self.button(inc, [691, y, 42, 36], "+", Style::Normal);
+        }
+        let matches = e.displays.get(e.panel).is_some();
+        self.button(
+            DISPLAY_PICK,
+            [427, 397, 306, 39],
+            e.display_name(e.panel),
+            Style::Select,
+        );
+        self.panel([28, 465, 728, 55]);
+        self.label(
+            [47, 474, 473, 37],
+            t(if matches { PlanHelp } else { PlanMismatch }),
+            14,
+            500,
+            p.muted,
+        );
+        self.button(
+            PLAN_APPLY,
+            [529, 474, 204, 37],
+            t(PlanApply),
+            if matches {
+                Style::Primary
+            } else {
+                Style::Disabled
+            },
+        );
+    }
+
+    fn arrange(&mut self, e: &Engine, page: Page, v: crate::viewport::Viewport) {
+        let l = e.store.language;
+        for item in &mut self.items {
+            match item {
+                Item::Brand(r) => {
+                    *r = [18, 18, 38, 38];
+                }
+                Item::Bitmap(r, _, width, height) => {
+                    // Preview pixels describe the monitor, not the shape of the window.
+                    *r = aspect_box(v.area(*r), f64::from(*width) / f64::from((*height).max(1)));
+                }
+                Item::Shortcut(r, ..) | Item::Label(r, ..) | Item::Box(r, ..) => {
+                    *r = v.area(*r);
+                }
+            }
+        }
+        for b in &mut self.buttons {
+            b.area = v.control(b.area);
+        }
+        if let Some(bounds) = editor_area(e, page, v) {
+            if page == Page::Grid {
+                self.map(
+                    e,
+                    bounds,
+                    e.draft.spec(),
+                    &e.draft.layout,
+                    None,
+                    Some(e.draft.selected),
+                );
+            } else if page == Page::Area {
+                if let Some(panel) = e.store.active().and_then(|l| {
+                    if e.preview_other {
+                        e.store.other_panel(0, e.portrait(0)).ok()
+                    } else {
+                        Some(l.panel(0))
+                    }
+                }) {
+                    self.map(e, bounds, e.region_spec, &panel, Some(e.region), None);
+                }
+            }
+        }
+        if page == Page::Templates {
+            if let Some(plan) = e.template() {
+                self.map(
+                    e,
+                    plan.map(v),
+                    plan.spec,
+                    &plan.layout(),
+                    None,
+                    Some(e.template_cell),
+                );
+            }
+        }
+        if page == Page::Home {
+            self.home_maps(e, v);
+        }
+        self.chrome(
+            v,
+            l.get(Title),
+            if l == Language::Cs {
+                "Hledat funkce a profily"
+            } else {
+                "Search tools and profiles"
+            },
+            l.get(e.status()),
+            e.status() == Protected,
+            &sections(e, page),
+        );
+    }
     fn compose(e: &Engine, page: Page, scale: i32) -> Self {
         let p = Palette::new(e.store.theme);
         let mut f = Self {
@@ -722,233 +1489,132 @@ impl Frame {
         let lang = e.store.language;
         let t = |key| lang.get(key);
         f.fill([0, 0, WIDTH, HEIGHT], 0, p.bg);
-        f.fill([0, 0, WIDTH, 74], 0, if p.blue { p.header } else { p.card });
-        f.fill([0, 73, WIDTH, 1], 0, p.line);
-        f.items.push(Item::Brand([27, 17, 40, 40]));
-        f.label(
-            [79, 14, 221, 45],
-            t(Title),
-            22,
-            650,
-            if p.blue { 0xffffff } else { p.ink },
-        );
-        f.button(
-            HOME,
-            [273, 17, 110, 40],
-            t(Overview),
-            Style::Tab(matches!(page, Page::Home | Page::Create)),
-        );
-        f.button(
-            GRID,
-            [387, 17, 87, 40],
-            t(GridTitle),
-            Style::Tab(page == Page::Grid),
-        );
-        f.button(
-            ICONS,
-            [478, 17, 74, 40],
-            t(Visibility),
-            Style::Tab(page == Page::Icons),
-        );
-        f.button(
-            ZONE,
-            [556, 17, 74, 40],
-            t(Zone),
-            Style::Tab(page == Page::Area),
-        );
-        f.button(
-            CONFIG,
-            [641, 17, 115, 40],
-            t(Settings),
-            Style::Tab(matches!(
-                page,
-                Page::Settings | Page::Waves | Page::Colors | Page::Presets | Page::SavePreset
-            )),
-        );
         match page {
-            Page::Home => {
-                f.panel([28, 98, 422, 356]);
-                f.panel([468, 98, 288, 356]);
-                let panel = e.store.active().map(|l| l.panel(e.panel));
-                let current = panel.as_ref();
-                if e.displays.len() > 1 {
-                    f.button(
-                        DISPLAY_PICK,
-                        [50, 109, 250, 39],
-                        e.display_name(e.panel),
-                        Style::Select,
-                    );
-                } else {
-                    f.label([50, 114, 260, 34], e.display_name(e.panel), 18, 600, p.ink);
-                }
-                let profile = current.map(|l| l.title(lang)).unwrap_or("—");
-                if let Some(layout) = current {
-                    let spec = layout.grid.unwrap_or_default();
-                    f.right(
-                        [313, 114, 115, 34],
-                        lang.icons(layout.icons.len()),
-                        14,
-                        p.muted,
-                    );
-                    if e.displays.len() == 2 && e.store.active().is_some_and(|l| l.extra.len() == 1)
-                    {
-                        let full = e.store.active().unwrap();
-                        for (i, area) in previews(e) {
-                            let [x, y, w, h] = area;
-                            let display = full.panel(i);
-                            let s = display.grid.unwrap_or_default();
-                            let selected = e.panel == i;
-                            if selected {
-                                f.fill([x - 4, y - 4, w + 8, h + 8], 14, p.link);
-                            }
-                            f.colors = e.store.palette(i).colors.map(|c| c.color());
-                            f.map(
-                                area,
-                                s,
-                                &display,
-                                (i == 0).then(|| s.destination(e.store.corner)),
-                                None,
-                            );
-                            f.colors = e.store.palette(e.panel).colors.map(|c| c.color());
-                            let label = if i == 0 {
-                                format!("1  ·  {}", t(PrimaryDisplay))
-                            } else {
-                                "2".into()
-                            };
-                            f.items.push(Item::Label(
-                                [x - 5, y + h + 5, w + 10, 25],
-                                label,
-                                13,
-                                600,
-                                if selected { p.link } else { p.muted },
-                                DT_CENTER,
-                            ));
-                        }
-                    } else {
-                        f.map(
-                            previews(e)[0].1,
-                            spec,
-                            layout,
-                            (e.panel == 0).then(|| spec.destination(e.store.corner)),
-                            None,
-                        );
-                    }
-                    f.label(
-                        [50, 338, 140, 38],
-                        format!("{} × {}   ·   {} px", spec.columns, spec.rows, spec.size),
-                        14,
-                        600,
-                        p.ink,
-                    );
-                    f.right(
-                        [186, 338, 242, 38],
-                        format!(
-                            "{}  {}",
-                            t(if layout.pending.is_empty() && layout.moved.is_empty() {
-                                SavedAt
-                            } else {
-                                LastChange
-                            }),
-                            layout.stamp
-                        ),
-                        13,
-                        p.muted,
-                    );
-                } else {
-                    f.label([50, 212, 345, 60], t(Empty), 15, 500, p.muted);
-                }
-                f.button(IMPORT, [50, 391, 183, 42], t(Import), Style::Normal);
-                f.button(EXPORT, [245, 391, 183, 42], t(Export), Style::Normal);
-                f.label([490, 114, 244, 34], t(ActiveProfile), 18, 600, p.ink);
-                f.button(PROFILE, [490, 163, 244, 43], profile, Style::Select);
-                f.button(
-                    NEW,
-                    [490, 214, 244, 38],
-                    format!("＋  {}", t(NewProfile)),
-                    Style::Quiet,
+            Page::Templates => {
+                f.templates(e);
+                f.right(
+                    [28, 529, 728, 38],
+                    t(e.notice.map(|n| n.0).unwrap_or(PlanIntro)),
+                    14,
+                    p.muted,
                 );
-                f.fill([490, 266, 244, 1], 0, p.line);
-                f.button(UPDATE, [490, 285, 244, 44], t(Update), Style::Primary);
-                f.button(RESTORE, [490, 339, 244, 44], t(Restore), Style::Normal);
-                f.button(HISTORY, [490, 393, 244, 40], t(History), Style::Quiet);
+                return f;
             }
+            Page::Home => f.overview(e),
             Page::Grid => {
                 let spec = e.draft.spec();
-                f.panel([28, 98, 728, 356]);
-                f.label(
-                    [49, 109, 245, 40],
-                    if e.displays.len() > 1 {
-                        e.display_name(e.panel)
-                    } else {
-                        t(GridSetup).to_string()
+                let large = e.grid_expanded;
+                let cs = lang == Language::Cs;
+                f.button(
+                    ZOOM_GRID,
+                    [128, 20, 147, 38],
+                    match (large, cs) {
+                        (false, true) => "Zvětšit náhled",
+                        (true, true) => "Zmenšit náhled",
+                        (false, false) => "Enlarge grid",
+                        (true, false) => "Shrink grid",
                     },
-                    18,
-                    650,
-                    p.ink,
+                    Style::Normal,
                 );
-                f.right([277, 109, 456, 40], t(GridPick), 14, p.muted);
+                let top = if large { 80 } else { 109 };
+                f.panel([28, top - 11, 728, 465 - top]);
+                f.side_buttons(e, e.portrait(e.panel) ^ e.editing_other, [49, top, 358, 37]);
+                let state = if e.editing_other {
+                    if lang == Language::Cs {
+                        "Připravené"
+                    } else {
+                        "Saved for rotation"
+                    }
+                } else if lang == Language::Cs {
+                    "Aktivní"
+                } else {
+                    "Active"
+                };
+                f.label(
+                    [432, top, 301, 37],
+                    format!(
+                        "{} {}   ·   {} × {}   ·   {}",
+                        t(Monitor),
+                        e.panel + 1,
+                        spec.columns,
+                        spec.rows,
+                        state
+                    ),
+                    16,
+                    600,
+                    p.link,
+                );
+                f.right([303, 19, 453, 42], t(GridPick), 14, p.muted);
                 let (x, y) = e.draft.selected;
                 let cells = &e.draft.layout.icons;
-                f.map(
-                    fit_grid(GRID_BOX, e.displays.get(e.panel)),
-                    spec,
-                    &e.draft.layout,
-                    None,
-                    Some((x, y)),
-                );
-                let label = cells
-                    .iter()
-                    .find(|(_, cell)| **cell == (x, y))
+
+                let label = e
+                    .drag
+                    .as_ref()
                     .map(|(id, _)| e.name(id))
+                    .or_else(|| {
+                        cells
+                            .iter()
+                            .find(|(_, cell)| **cell == (x, y))
+                            .map(|(id, _)| e.name(id))
+                    })
                     .unwrap_or(t(EmptyCell));
                 f.label(
-                    [49, 338, 358, 34],
+                    [49, if large { 403 } else { 338 }, 358, 34],
                     format!("{} · {}   /   {}", x + 1, y + 1, label),
                     14,
                     600,
                     p.ink,
                 );
-                f.label([49, 386, 154, 42], t(IconSize), 15, 600, p.ink);
-                f.button(48, [212, 386, 42, 42], "−", Style::Normal);
-                f.items.push(Item::Label(
-                    [254, 386, 104, 42],
-                    format!("{} px", spec.size),
-                    16,
-                    600,
-                    p.ink,
-                    DT_CENTER,
-                ));
-                f.button(49, [358, 386, 42, 42], "+", Style::Normal);
-                for (i, (key, value, max, before, after, remove, a, b)) in [
-                    (Column, x, spec.columns, LEFT_OF, 45, 44, LeftOf, RightOf),
-                    (Row, y, spec.rows, ABOVE, 47, 46, Above, Below),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let top = 154 + i as i32 * 104;
-                    f.label(
-                        [432, top, 301, 30],
-                        format!("{}  {} / {}", t(key), value + 1, max),
+                if !large {
+                    f.label([49, 386, 154, 42], t(IconSize), 15, 600, p.ink);
+                    f.button(48, [212, 386, 42, 42], "−", Style::Normal);
+                    f.items.push(Item::Label(
+                        [254, 386, 104, 42],
+                        format!("{} px", spec.size),
                         16,
                         600,
                         p.ink,
-                    );
-                    f.button(before, [432, top + 36, 91, 40], t(a), Style::Normal);
-                    f.button(after, [530, top + 36, 91, 40], t(b), Style::Normal);
-                    f.button(remove, [628, top + 36, 105, 40], t(Remove), Style::Quiet);
+                        DT_CENTER,
+                    ));
+                    f.button(49, [358, 386, 42, 42], "+", Style::Normal);
+                    for (i, (key, value, max, before, after, remove, a, b)) in [
+                        (Column, x, spec.columns, LEFT_OF, 45, 44, LeftOf, RightOf),
+                        (Row, y, spec.rows, ABOVE, 47, 46, Above, Below),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let top = 154 + i as i32 * 104;
+                        f.label(
+                            [432, top, 301, 30],
+                            format!("{}  {} / {}", t(key), value + 1, max),
+                            16,
+                            600,
+                            p.ink,
+                        );
+                        f.button(before, [432, top + 36, 91, 40], t(a), Style::Normal);
+                        f.button(after, [530, top + 36, 91, 40], t(b), Style::Normal);
+                        f.button(remove, [628, top + 36, 105, 40], t(Remove), Style::Quiet);
+                    }
                 }
-                if e.displays
-                    .get(e.panel)
-                    .is_none_or(|d| spec.effective_size(d.grid) != Ok(spec.size))
-                {
+                if !e.draft_fits() {
                     f.grid_error = Some(TooDense);
                 }
-                f.button(CANCEL, [432, 386, 100, 42], t(Cancel), Style::Normal);
+                let y = if large { 398 } else { 386 };
+                f.button(CANCEL, [432, y, 100, 42], t(Cancel), Style::Normal);
                 f.button(
                     APPLY,
-                    [540, 386, 193, 42],
-                    t(Apply),
+                    [540, y, 193, 42],
+                    if e.editing_other {
+                        if lang == Language::Cs {
+                            "Uložit rozložení"
+                        } else {
+                            "Save layout"
+                        }
+                    } else {
+                        t(Apply)
+                    },
                     if f.grid_error.is_some() {
                         Style::Disabled
                     } else {
@@ -959,19 +1625,20 @@ impl Frame {
             Page::Area => {
                 use crate::grid::Region;
                 f.panel([28, 98, 728, 356]);
+                f.side_buttons(e, e.portrait(0) ^ e.preview_other, [49, 109, 407, 37]);
                 f.label(
-                    [49, 109, 190, 40],
+                    [477, 106, 254, 39],
                     t(if matches!(e.region, Region::Custom { .. }) {
                         CustomZone
                     } else {
                         ZoneTitle
                     }),
-                    19,
-                    650,
+                    16,
+                    600,
                     p.ink,
                 );
                 f.right(
-                    [215, 109, 518, 40],
+                    [240, 19, 516, 42],
                     t(if e.anchor.is_some() {
                         ZoneEnd
                     } else {
@@ -980,17 +1647,17 @@ impl Frame {
                     14,
                     p.muted,
                 );
-                if let Some(layout) = e.store.active() {
-                    let spec = e.store.spec();
+                if let Some(layout) = e.store.active().and_then(|l| {
+                    if e.preview_other {
+                        e.store.other_panel(0, e.portrait(0)).ok()
+                    } else {
+                        Some(l.panel(0))
+                    }
+                }) {
+                    let spec = e.region_spec;
                     let zone = e.region;
                     f.colors = e.store.palette(0).colors.map(|c| c.color());
-                    f.map(
-                        fit_grid(ZONE_BOX, e.displays.first()),
-                        spec,
-                        layout,
-                        Some(zone),
-                        None,
-                    );
+
                     if let Some(((a, b), (c, d))) = zone.bounds(spec) {
                         let w = (a - c).abs() + 1;
                         let h = (b - d).abs() + 1;
@@ -1032,7 +1699,7 @@ impl Frame {
                         );
                     }
                     f.button(
-                        WAVES,
+                        GO_WAVES,
                         [477, 320, 256, 44],
                         format!("{}   ›", t(Background)),
                         Style::Quiet,
@@ -1268,7 +1935,7 @@ impl Frame {
                     Style::Select,
                 );
                 f.button(
-                    WAVES,
+                    GO_WAVES,
                     [479, 328, 254, 40],
                     format!("{}   ›", t(WaveTitle)),
                     Style::Normal,
@@ -1285,11 +1952,13 @@ impl Frame {
                     );
                 }
             }
-            Page::Create | Page::SavePreset => {
+            Page::Create | Page::SavePreset | Page::NewTemplate => {
                 f.panel([28, 98, 728, 356]);
                 f.label(
                     [62, 125, 660, 38],
-                    t(if page == Page::SavePreset {
+                    t(if page == Page::NewTemplate {
+                        PlanName
+                    } else if page == Page::SavePreset {
                         NewPreset
                     } else {
                         NewProfile
@@ -1300,7 +1969,9 @@ impl Frame {
                 );
                 f.label(
                     [62, 166, 660, 30],
-                    t(if page == Page::SavePreset {
+                    t(if page == Page::NewTemplate {
+                        PlanSeed
+                    } else if page == Page::SavePreset {
                         PresetHelp
                     } else {
                         NewHint
@@ -1315,7 +1986,7 @@ impl Frame {
             }
         }
         f.panel([28, 465, 728, 55]);
-        let local = page == Page::Grid && (!e.draft_undo.is_empty() || !e.draft_redo.is_empty());
+        let local = page == Page::Grid && (e.editing_other || e.draft_history_available());
         let (undo, redo) = if local {
             (!e.draft_undo.is_empty(), !e.draft_redo.is_empty())
         } else {
@@ -1361,14 +2032,14 @@ impl Frame {
             }
         } else if page == Page::Settings {
             f.button(
-                PRESETS,
+                GO_PRESETS,
                 [457, 474, 276, 37],
                 format!("{}   ›", t(Presets)),
                 Style::Primary,
             );
         } else if page == Page::Waves {
             f.button(
-                ZONE,
+                GO_ZONE,
                 [477, 474, 256, 37],
                 format!("{}   ›", t(Zone)),
                 Style::Quiet,
@@ -1405,18 +2076,20 @@ impl Frame {
                 p.muted,
             );
         }
-        let status = e.status();
-        let dot = if status == Protected {
-            if p.dark {
-                0x46d5a5
+        if let Some(current) = e.store.active().filter(|l| !l.stamp.is_empty()) {
+            let key = if current.pending.is_empty() && current.moved.is_empty() {
+                SavedAt
             } else {
-                0x078969
-            }
-        } else {
-            0xe69d2c
-        };
-        f.fill([29, 543, 10, 10], 5, dot);
-        f.label([49, 530, 165, 36], t(status), 14, 600, p.ink);
+                LastChange
+            };
+            f.label(
+                [28, 531, 245, 34],
+                format!("{}  {}", t(key), current.stamp),
+                13,
+                500,
+                p.muted,
+            );
+        }
         let hint = if page == Page::Area {
             if e.anchor.is_some() {
                 FirstCorner
@@ -1465,8 +2138,138 @@ impl Frame {
             .or(e.notice.map(|n| n.0))
             .or(e.issue)
             .unwrap_or(hint);
-        f.right([210, 530, 545, 36], t(message), 14, p.muted);
+        f.right([280, 530, 476, 36], t(message), 14, p.muted);
         f
+    }
+}
+
+pub const FIND: u32 = 151;
+const ICON_FONT: i32 = -1;
+pub fn view_dark() -> bool {
+    FRAME.with_borrow(|cell| cell.as_ref().is_some_and(|f| f.p.dark))
+}
+impl Palette {
+    fn rail(self) -> Color {
+        if self.dark {
+            0x10141a
+        } else {
+            self.card
+        }
+    }
+}
+
+// Let the OS track hover on native controls. No polling timer.
+unsafe fn hint(hwnd: HWND, ctl: HWND, label: &[u16], created: bool) {
+    let mut tips = GetPropW(hwnd, w!("RailTips")) as HWND;
+    if tips.is_null() {
+        tips = CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("tooltips_class32"),
+            std::ptr::null(),
+            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
+            0,
+            0,
+            0,
+            0,
+            hwnd,
+            null_mut(),
+            null_mut(),
+            std::ptr::null(),
+        );
+        if tips.is_null() {
+            return;
+        }
+        SetPropW(hwnd, w!("RailTips"), tips);
+    }
+    let mut info: TTTOOLINFOW = zeroed();
+    info.cbSize = std::mem::size_of::<TTTOOLINFOW>() as u32;
+    info.hwnd = hwnd;
+    info.uId = ctl as usize;
+    info.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+    info.lpszText = label.as_ptr().cast_mut();
+    SendMessageW(
+        tips,
+        if created {
+            TTM_ADDTOOLW
+        } else {
+            TTM_UPDATETIPTEXTW
+        },
+        0,
+        &info as *const _ as isize,
+    );
+}
+
+impl Frame {
+    fn chrome(
+        &mut self,
+        v: crate::viewport::Viewport,
+        title: &str,
+        placeholder: &str,
+        status: &str,
+        ok: bool,
+        tabs: &[(u32, &str, &'static str, bool)],
+    ) {
+        use crate::viewport::{NAV, TOP};
+        let p = self.p;
+        self.fill([0, 0, NAV, v.h + 1], 0, p.rail());
+        self.fill([NAV - 1, 0, 1, v.h], 0, p.line);
+        self.fill([NAV, 0, v.w - NAV + 2, TOP], 0, p.rail());
+        self.fill([0, TOP - 1, v.w, 1], 0, p.line);
+        self.items.push(Item::Brand([18, 13, 36, 36]));
+        let (first, second) = title.split_once(' ').unwrap_or((title, ""));
+        let start = match first {
+            "Strážce" => 68,
+            "Desktop" => 76,
+            _ => 0,
+        };
+        if start > 0 {
+            self.label([NAV + 19, 0, start, TOP], first, 18, 650, p.ink);
+            self.label([NAV + 19 + start, 0, 122, TOP], second, 18, 650, p.link);
+        } else {
+            self.label([NAV + 19, 0, 204, TOP], title, 18, 650, p.ink);
+        }
+        let sx = NAV + 222;
+        let end = v.w - 208;
+        self.button(
+            FIND,
+            [sx, 11, (end - sx).min(760), 40],
+            placeholder,
+            Style::Find,
+        );
+        self.fill(
+            [end + 23, 27, 9, 9],
+            5,
+            if ok {
+                if p.dark {
+                    0x51dfb1
+                } else {
+                    0x008468
+                }
+            } else {
+                0xe69d2c
+            },
+        );
+        self.label([end + 43, 0, 155, TOP], status, 14, 500, p.muted);
+        for (i, &(id, label, glyph, selected)) in tabs.iter().enumerate() {
+            let y = if i >= tabs.len() - 2 {
+                v.h - 108 + (i + 2 - tabs.len()) as i32 * 48
+            } else {
+                TOP + 14 + i as i32 * 48 + if i >= 5 { 16 } else { 0 }
+            };
+            if i == 5 {
+                self.fill([16, y - 11, 40, 1], 0, p.line);
+            }
+            self.button(id, [11, y, 50, 42], label, Style::Nav(selected, glyph));
+            if selected && id != HOME {
+                self.label(
+                    [v.x(28), TOP + 3, v.w - NAV - 60, v.y(74) - TOP],
+                    label,
+                    25,
+                    650,
+                    p.ink,
+                );
+            }
+        }
     }
 }
 
@@ -1485,7 +2288,11 @@ impl Canvas {
     unsafe fn draw(&self, item: &Item) {
         let dc = self.dc;
         let a = match item {
-            Item::Brand(a) | Item::Box(a, ..) | Item::Label(a, ..) | Item::Bitmap(a, ..) => a,
+            Item::Shortcut(a, ..)
+            | Item::Brand(a)
+            | Item::Box(a, ..)
+            | Item::Label(a, ..)
+            | Item::Bitmap(a, ..) => a,
         };
         let [x, y, w, h] = a.map(|v| px(v, self.dpi));
         let mut r = RECT {
@@ -1495,6 +2302,9 @@ impl Canvas {
             bottom: y + h,
         };
         match item {
+            Item::Shortcut(_, icon) => {
+                DrawIconEx(dc, x, y, icon.0, w, h, 0, null_mut(), DI_NORMAL);
+            }
             Item::Brand(_) => {
                 DrawIconEx(
                     dc,
@@ -1515,6 +2325,8 @@ impl Canvas {
                 info.bmiHeader.biHeight = -*bh;
                 info.bmiHeader.biPlanes = 1;
                 info.bmiHeader.biBitCount = 32;
+                let old_mode = SetStretchBltMode(dc, HALFTONE);
+                SetBrushOrgEx(dc, 0, 0, null_mut());
                 StretchDIBits(
                     dc,
                     x,
@@ -1530,6 +2342,7 @@ impl Canvas {
                     DIB_RGB_COLORS,
                     SRCCOPY,
                 );
+                SetStretchBltMode(dc, old_mode);
             }
             Item::Box(_, radius, fill, line) => {
                 let brush = GetStockObject(DC_BRUSH);
@@ -1567,25 +2380,133 @@ impl Canvas {
     unsafe fn button(&self, b: &Button, p: Palette, state: u32) {
         let [_, _, w, h] = b.area;
         let area = [0, 0, w, h];
+        if let Style::Tile(glyph, hint) = b.style {
+            self.draw(&Item::Box(area, 0, p.bg, p.bg));
+            self.draw(&Item::Box(
+                area,
+                10,
+                if state & ODS_SELECTED != 0 {
+                    p.tint
+                } else {
+                    p.card
+                },
+                if state & ODS_FOCUS != 0 {
+                    p.link
+                } else {
+                    p.line
+                },
+            ));
+            self.draw(&Item::Box([14, h / 2 - 18, 36, 36], 9, p.tint, p.tint));
+            self.draw(&Item::Label(
+                [14, 0, 36, h],
+                glyph.into(),
+                18,
+                ICON_FONT,
+                p.link,
+                DT_CENTER,
+            ));
+            self.draw(&Item::Label(
+                [62, h / 2 - 23, w - 92, 24],
+                b.caption.clone(),
+                16,
+                600,
+                p.ink,
+                DT_LEFT,
+            ));
+            self.draw(&Item::Label(
+                [62, h / 2, w - 92, 22],
+                hint.into(),
+                13,
+                400,
+                p.muted,
+                DT_LEFT,
+            ));
+            self.draw(&Item::Label(
+                [w - 34, 0, 26, h],
+                "›".into(),
+                21,
+                500,
+                p.muted,
+                DT_CENTER,
+            ));
+            return;
+        }
+        let focus = state & ODS_FOCUS != 0 && state & ODS_NOFOCUSRECT == 0;
+        let rail = p.rail();
+        if let Style::Nav(on, glyph) = b.style {
+            let fill = if on || state & ODS_SELECTED != 0 {
+                p.tint
+            } else {
+                rail
+            };
+            self.draw(&Item::Box(area, 0, rail, rail));
+            self.draw(&Item::Box(
+                area,
+                10,
+                fill,
+                if focus { p.link } else { fill },
+            ));
+            if on {
+                self.draw(&Item::Box([0, 8, 3, h - 16], 2, p.indicator, p.indicator));
+            }
+            self.draw(&Item::Label(
+                area,
+                glyph.into(),
+                20,
+                ICON_FONT,
+                if on { p.link } else { p.muted },
+                DT_CENTER,
+            ));
+            return;
+        }
+        if matches!(b.style, Style::Find) {
+            let fill = if p.dark { 0x1b222e } else { 0xedf2f8 };
+            self.draw(&Item::Box(area, 0, rail, rail));
+            self.draw(&Item::Box(
+                area,
+                h / 2,
+                fill,
+                if focus { p.link } else { fill },
+            ));
+            self.draw(&Item::Label(
+                [1, 0, 40, h],
+                "\u{e721}".into(),
+                16,
+                ICON_FONT,
+                p.muted,
+                DT_CENTER,
+            ));
+            self.draw(&Item::Label(
+                [40, 0, w - 110, h],
+                b.caption.clone(),
+                14,
+                400,
+                p.muted,
+                DT_LEFT,
+            ));
+            self.draw(&Item::Label(
+                [w - 68, 0, 56, h],
+                "Ctrl K".into(),
+                12,
+                600,
+                p.muted,
+                DT_CENTER,
+            ));
+            return;
+        }
         let (mut bg, mut border, color) = match b.style {
             Style::Disabled => (p.bg, p.bg, p.muted),
-            Style::Primary | Style::Choice(true) => {
-                (p.accent, if p.dark { 0x669dd8 } else { p.accent }, 0xffffff)
-            }
-            Style::Tab(true) if p.dark => (p.tint, p.indicator, p.ink),
-            Style::Tab(true) if p.blue => (p.card, p.card, p.link),
-            Style::Close | Style::Tab(false) if p.blue => (p.header, p.header, 0xe6f2ff),
-            Style::Tab(true) => (p.tint, p.tint, p.link),
-            Style::Close | Style::Tab(false) => (p.card, p.card, p.muted),
+            Style::Primary | Style::Choice(true) => (p.accent, p.accent, 0xffffff),
+            Style::Tile(..) | Style::Nav(..) | Style::Find => unreachable!(),
+            Style::Close if p.blue => (p.header, p.header, 0xe6f2ff),
+            Style::Close => (p.card, p.card, p.muted),
             Style::Swatch(_) | Style::Select | Style::Normal | Style::Choice(false) => {
                 (p.card, p.line, p.ink)
             }
             Style::Quiet | Style::Switch(_) => (p.card, p.card, p.link),
         };
         if state & ODS_SELECTED != 0 {
-            bg = if bg == p.accent
-                || (p.blue && matches!(b.style, Style::Tab(false) | Style::Close))
-            {
+            bg = if bg == p.accent || (p.blue && matches!(b.style, Style::Close)) {
                 p.pressed
             } else {
                 p.tint
@@ -1598,7 +2519,7 @@ impl Canvas {
                 p.link
             };
         }
-        let background = if p.blue && matches!(b.style, Style::Tab(_) | Style::Close) {
+        let background = if p.blue && matches!(b.style, Style::Close) {
             p.header
         } else {
             p.card
@@ -1666,7 +2587,7 @@ unsafe fn make_font(size: i32, weight: i32, scale: i32) -> HFONT {
         0,
         0,
         0,
-        weight,
+        if weight == ICON_FONT { 400 } else { weight },
         0,
         0,
         0,
@@ -1675,7 +2596,11 @@ unsafe fn make_font(size: i32, weight: i32, scale: i32) -> HFONT {
         0,
         CLEARTYPE_QUALITY as u32,
         0,
-        w!("Segoe UI"),
+        if weight == ICON_FONT {
+            w!("Segoe MDL2 Assets")
+        } else {
+            w!("Segoe UI")
+        },
     )
 }
 
@@ -1740,6 +2665,10 @@ unsafe fn present(hwnd: HWND, frame: Frame, title: &str, ids: impl Iterator<Item
         (&dark as *const i32).cast(),
         4,
     );
+    let caption = bgr(frame.p.rail());
+    for attr in [DWMWA_CAPTION_COLOR, DWMWA_BORDER_COLOR] {
+        DwmSetWindowAttribute(hwnd, attr as u32, (&caption as *const u32).cast(), 4);
+    }
     SetWindowTextW(hwnd, wide(title).as_ptr());
     FRAME.with(|cell| {
         cell.replace(Some(frame));
@@ -1751,12 +2680,13 @@ unsafe fn present(hwnd: HWND, frame: Frame, title: &str, ids: impl Iterator<Item
             if let Some(b) = f.buttons.iter().find(|b| b.id == id) {
                 let [x, y, w, h] = b.area.map(|v| px(v, dpi));
                 let label = wide(&b.caption);
-                if ctl.is_null() {
+                let created = ctl.is_null();
+                if created {
                     ctl = CreateWindowExW(
                         0,
                         w!("BUTTON"),
                         label.as_ptr(),
-                        WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
+                        WS_CHILD | WS_CLIPSIBLINGS | WS_TABSTOP | BS_OWNERDRAW as u32,
                         x,
                         y,
                         w,
@@ -1769,6 +2699,9 @@ unsafe fn present(hwnd: HWND, frame: Frame, title: &str, ids: impl Iterator<Item
                 } else {
                     MoveWindow(ctl, x, y, w, h, 0);
                     SetWindowTextW(ctl, label.as_ptr());
+                }
+                if matches!(b.style, Style::Nav(..)) {
+                    hint(hwnd, ctl, &label, created);
                 }
                 windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
                     ctl,
@@ -1847,22 +2780,29 @@ pub unsafe fn refresh_quick(hwnd: HWND, data: crate::quick::Snapshot, scale: i32
 }
 
 pub unsafe fn refresh(hwnd: HWND, e: &Engine, page: Page, dpi: i32) {
-    let frame = Frame::compose(e, page, dpi);
+    let viewport = crate::viewport::Viewport::read(hwnd, dpi);
+    let dpi = viewport.scale;
+    let mut frame = Frame::compose(e, page, dpi);
+    frame.arrange(e, page, viewport);
     present(
         hwnd,
         frame,
         e.store.language.get(Title),
-        (HOME..EDIT).chain([UPDATE]).chain(GRID..=DISPLAY_PICK),
+        (HOME..EDIT)
+            .chain([UPDATE])
+            .chain(GRID..=PLAN_APPLY)
+            .chain(122..=132)
+            .chain([FIND]),
     );
     let mut search = GetDlgItem(hwnd, SEARCH as i32);
     if page == Page::Icons {
-        let [x, y, w, h] = [160, 161, 257, 23].map(|n| px(n, dpi));
+        let [x, y, w, h] = viewport.control([160, 161, 257, 23]).map(|n| px(n, dpi));
         if search.is_null() {
             search = CreateWindowExW(
                 0,
                 w!("EDIT"),
                 wide(&e.query).as_ptr(),
-                WS_CHILD | WS_TABSTOP | WS_VISIBLE | ES_AUTOHSCROLL as u32,
+                WS_CHILD | WS_CLIPSIBLINGS | WS_TABSTOP | WS_VISIBLE | ES_AUTOHSCROLL as u32,
                 x,
                 y,
                 w,
@@ -1886,15 +2826,15 @@ pub unsafe fn refresh(hwnd: HWND, e: &Engine, page: Page, dpi: i32) {
         DeleteObject(font as _);
     }
     let mut edit = GetDlgItem(hwnd, EDIT as i32);
-    if matches!(page, Page::Create | Page::SavePreset) {
-        let [x, y, w, h] = [62, 256, 660, 38].map(|v| px(v, dpi));
+    if matches!(page, Page::Create | Page::SavePreset | Page::NewTemplate) {
+        let [x, y, w, h] = viewport.control([62, 256, 660, 38]).map(|v| px(v, dpi));
         let new = edit.is_null();
         if new {
             edit = CreateWindowExW(
                 WS_EX_CLIENTEDGE,
                 w!("EDIT"),
                 w!(""),
-                WS_CHILD | WS_TABSTOP | WS_VISIBLE | ES_AUTOHSCROLL as u32,
+                WS_CHILD | WS_CLIPSIBLINGS | WS_TABSTOP | WS_VISIBLE | ES_AUTOHSCROLL as u32,
                 x,
                 y,
                 w,

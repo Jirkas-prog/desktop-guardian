@@ -3,14 +3,18 @@ mod desktop;
 mod displays;
 mod engine;
 mod grid;
+mod grid_icons;
 mod i18n;
 mod model;
+mod pairs;
 mod quick;
 mod settings;
 mod shell;
 mod storage;
 mod style;
+mod templates;
 mod view;
+mod viewport;
 mod waves;
 mod window;
 

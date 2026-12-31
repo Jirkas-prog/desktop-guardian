@@ -3,142 +3,75 @@ using namespace System.Drawing.Drawing2D
 using namespace System.Drawing.Imaging
 using namespace System.IO
 
-# Rebuild the native multi-resolution icon from its vector paths.
+# The artwork uses a 100-unit square. Render each size separately for Windows.
 [CmdletBinding()]
 param(
     [string]$Output = (Join-Path $PSScriptRoot 'app.ico'),
     [string]$Preview
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, WindowsBase, PresentationCore
 
-function New-GuardianShield([single]$Scale, [single]$Shift) {
-    $p = [GraphicsPath]::new()
-    $p.AddBezier(44,3, 48,1, 52,1, 56,3)
-    $p.AddBezier(56,3, 70,10, 77,11, 88,13)
-    $p.AddBezier(88,13, 93,14, 95,17, 95,22)
-    $p.AddLine(95,22, 95,39)
-    $p.AddBezier(95,39, 95,65, 81,84, 55,97)
-    $p.AddBezier(55,97, 52,99, 48,99, 45,97)
-    $p.AddBezier(45,97, 19,84, 5,65, 5,39)
-    $p.AddLine(5,39, 5,22)
-    $p.AddBezier(5,22, 5,17, 7,14, 12,13)
-    $p.AddBezier(12,13, 23,11, 30,10, 44,3)
-    $p.CloseFigure()
-    $t = [Matrix]::new($Scale,0,0,$Scale,50*(1-$Scale),50*(1-$Scale)+$Shift)
-    $p.Transform($t)
-    $t.Dispose()
-    return $p
-}
-
-function New-GuardianFrame([int]$Size) {
-    $n = [Math]::Max(640,$Size*5)
-    $canvas = [Bitmap]::new($n,$n, [PixelFormat]::Format32bppPArgb)
-    $g = [Graphics]::FromImage($canvas)
-    $g.ScaleTransform($n/100,$n/100)
-    $g.SmoothingMode = [SmoothingMode]::AntiAlias
-    $g.PixelOffsetMode = [PixelOffsetMode]::Half
-    $small = $Size -le 24
-    $edge = New-GuardianShield 1 0
-    $rim = New-GuardianShield 0.974 -0.6
-    $face = New-GuardianShield $(if ($small) {0.974} else {0.925}) -0.2
-    $ink = [LinearGradientBrush]::new([Point]::new(34,0),[Point]::new(66,98),
-        [Color]::FromArgb(41,143,255),[Color]::FromArgb(1,48,153))
-    $g.FillPath($ink,$edge)
-    $ink.Dispose()
+function New-Frame([int]$Size) {
+    $canvas = [Windows.Media.DrawingVisual]::new()
+    $dc = $canvas.RenderOpen()
+    $s = [Math]::Max(256, $Size * 2)
+    $dc.PushTransform([Windows.Media.ScaleTransform]::new($s/100.0,$s/100.0))
+    function Paint-Path([string]$Color, [string]$Data, [double]$Width=0) {
+        $brush = [Windows.Media.BrushConverter]::new().ConvertFromString("#$Color")
+        $pen = $null
+        if ($Width) {
+            $pen = [Windows.Media.Pen]::new($brush,$Width)
+            $pen.LineJoin = $pen.StartLineCap = $pen.EndLineCap = 'Round'
+            $brush = $null
+        }
+        $dc.DrawGeometry($brush, $pen, [Windows.Media.Geometry]::Parse($Data))
+    }
+    function Paint-Dot($x,$y,$r,$color) {
+        $dc.DrawEllipse([Windows.Media.BrushConverter]::new().ConvertFromString("#$color"),$null,[Windows.Point]::new($x,$y),$r,$r)
+    }
+    $ink='142F50'
+    $tile=[Windows.Media.LinearGradientBrush]::new([Windows.Media.Color]'#CFF1FF',[Windows.Media.Color]'#6FB5F9',67.0)
+    $dc.DrawRoundedRectangle($tile,$null,[Windows.Rect]::new(1,1,98,98),24,24)
+    $fine=$Size -ge 36
+    $small=$Size -lt 24
+    # A sentinel owl with a check mark on its shield-shaped breast.
+    Paint-Path $ink 'M13,13 Q28,16 37,23 Q50,18 63,23 Q72,16 87,13 L81,36 C94,68 67,84 50,92 C33,84 6,68 19,36 Z'
+    Paint-Path '35669E' 'M20,23 Q34,26 50,41 Q66,26 80,23 L74,35 Q52,42 50,59 Q48,42 26,35 Z'
+    Paint-Dot 34 44 16 'FAFEFF'
+    Paint-Dot 66 44 16 'FAFEFF'
+    Paint-Dot 36 44 9 $ink
+    Paint-Dot 64 44 9 $ink
     if (!$small) {
-        $rimLight = [LinearGradientBrush]::new([Point]::new(43,0),[Point]::new(57,95),
-            [Color]::FromArgb(195,237,255),[Color]::FromArgb(36,111,241))
-        $g.FillPath($rimLight,$rim)
-        $rimLight.Dispose()
+        Paint-Dot 33 41 3 'FFFFFF'
+        Paint-Dot 61 41 3 'FFFFFF'
     }
-    $blue = [LinearGradientBrush]::new([Point]::new(22,4),[Point]::new(78,93),
-        [Color]::White,[Color]::Blue)
-    $stops = [ColorBlend]::new(4)
-    $stops.Colors = [Color[]]@([Color]::FromArgb(36,168,255),[Color]::FromArgb(11,115,253),
-        [Color]::FromArgb(21,83,225),[Color]::FromArgb(4,44,154))
-    $stops.Positions = [single[]]@(0,0.36,0.66,1)
-    $blue.InterpolationColors = $stops
-    $g.FillPath($blue,$face)
-    $blue.Dispose()
-    if (!$small) {
-        $g.SetClip($face)
-        $sweep = [GraphicsPath]::new()
-        $sweep.AddBezier(4,82, 55,75, 79,56, 95,13)
-        $sweep.AddLine(103,10, 102,99)
-        $sweep.AddLine(102,99, 0,99)
-        $sweep.CloseFigure()
-        $light = [LinearGradientBrush]::new([Point]::new(14,86),[Point]::new(97,16),
-            [Color]::FromArgb(20,0,38,172),[Color]::FromArgb(116,46,194,255))
-        $g.FillPath($light,$sweep)
-        $sweep.Dispose()
-        $light.Dispose()
-        $g.ResetClip()
+    Paint-Path 'FFC879' 'M44,54 L50,50 L56,54 L50,62 Z'
+    Paint-Path 'B2E6FF' 'M39,70 L47,77 L62,64' 6
+    if ($fine) {
+        Paint-Path '75BCF5' 'M22,58 Q25,65 32,70 M78,58 Q75,65 68,70' 2
+        Paint-Path '98D7FF' 'M43,26 L50,31 L57,26' 2
     }
-    $rim.Dispose()
-    $face.Dispose()
-    $edge.Dispose()
-
-    # Align tile boundaries with real pixels at taskbar sizes.
-    $u = 100.0/$Size
-    $x = [Math]::Round($Size*0.25)*$u
-    $y = [Math]::Round($Size*0.235)*$u
-    $side = [Math]::Round($Size*0.207)*$u
-    $gap = [Math]::Max(1,[Math]::Round($Size*0.055))*$u
-    if ($Size -eq 28 -or $Size -eq 32) { $y -= $u }
-    $r = $side*0.22
-    $mark = [GraphicsPath]::new()
-    foreach ($cell in @(@($x,$y),@(($x+$side+$gap),$y),@($x,($y+$side+$gap)))) {
-        $l,$t = $cell
-        $right = $l+$side-2*$r
-        $bottom = $t+$side-2*$r
-        $mark.StartFigure()
-        $mark.AddArc($l,$t,2*$r,2*$r,180,90)
-        $mark.AddArc($right,$t,2*$r,2*$r,270,90)
-        $mark.AddArc($right,$bottom,2*$r,2*$r,0,90)
-        $mark.AddArc($l,$bottom,2*$r,2*$r,90,90)
-        $mark.CloseFigure()
-    }
-    $tick = [GraphicsPath]::new()
-    if ($Size -le 32) {
-        $tick.AddLine(55,60, 63,68.5)
-        $tick.AddLine(63,68.5, 80.5,50)
-    } else {
-        $tick.AddLine(55.6,59.7, 62.5,66.4)
-        $tick.AddLine(62.5,66.4, 78.9,48.4)
-    }
-    $pen = [Pen]::new([Color]::White, $(if($small){10.3}else{8.3}))
-    $pen.StartCap = $pen.EndCap = [LineCap]::Round
-    $pen.LineJoin = [LineJoin]::Round
-    if (!$small) {
-        $g.TranslateTransform(0,1.3)
-        $shadow = [SolidBrush]::new([Color]::FromArgb(76,0,26,135))
-        $pen.Color = $shadow.Color
-        $g.FillPath($shadow,$mark)
-        $g.DrawPath($pen,$tick)
-        $g.TranslateTransform(0,-1.3)
-        $pen.Color = [Color]::White
-        $shadow.Dispose()
-    }
-    $g.FillPath([Brushes]::White,$mark)
-    $g.DrawPath($pen,$tick)
-    $mark.Dispose()
-    $tick.Dispose()
-    $pen.Dispose()
+    $dc.Pop()
+    $dc.Close()
+    $render=[Windows.Media.Imaging.RenderTargetBitmap]::new($s,$s,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $render.Render($canvas)
+    $img=[Bitmap]::new($s,$s,[PixelFormat]::Format32bppPArgb)
+    $mem=$img.LockBits([Rectangle]::new(0,0,$s,$s),[ImageLockMode]::WriteOnly,$img.PixelFormat)
+    $render.CopyPixels([Windows.Int32Rect]::Empty,$mem.Scan0,$s*$mem.Stride,$mem.Stride)
+    $img.UnlockBits($mem)
+    $frame=[Bitmap]::new($Size,$Size)
+    $g=[Graphics]::FromImage($frame)
+    $g.InterpolationMode=[InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode=[PixelOffsetMode]::Half
+    $g.DrawImage($img,0,0,$Size,$Size)
     $g.Dispose()
-
-    $frame = [Bitmap]::new($Size,$Size,[PixelFormat]::Format32bppArgb)
-    $out = [Graphics]::FromImage($frame)
-    $out.InterpolationMode = [InterpolationMode]::HighQualityBicubic
-    $out.PixelOffsetMode = [PixelOffsetMode]::Half
-    $out.DrawImage($canvas,0,0,$Size,$Size)
-    $out.Dispose()
-    $canvas.Dispose()
+    $img.Dispose()
     return $frame
 }
 
 # Use 32-bit DIBs with matching AND masks for small images and PNG for large ones.
-function Get-GuardianPayload([Bitmap]$Frame) {
+function Get-Payload([Bitmap]$Frame) {
     $size = $Frame.Width
     $stream = [MemoryStream]::new()
     if ($size -gt 48) {
@@ -169,6 +102,11 @@ function Get-GuardianPayload([Bitmap]$Frame) {
     return ,$bytes
 }
 
+if ($Preview) {
+    $previewFrame = New-Frame 512
+    $previewFrame.Save($Preview,[ImageFormat]::Png)
+    $previewFrame.Dispose()
+}
 $sizes = 16,20,24,28,32,36,40,42,44,48,56,60,64,70,72,80,96,128,256
 $index = [MemoryStream]::new()
 $writer = [BinaryWriter]::new($index)
@@ -176,9 +114,8 @@ $writer.Write([int]65536)
 $writer.Write([uint16]$sizes.Count)
 $frames = [MemoryStream]::new()
 foreach ($s in $sizes) {
-    $frame = New-GuardianFrame $s
-    $bytes = Get-GuardianPayload $frame
-    if ($s -eq 256 -and $Preview) { [File]::WriteAllBytes($Preview,$bytes) }
+    $frame = New-Frame $s
+    $bytes = Get-Payload $frame
     $frame.Dispose()
     $writer.Write([byte]($s%256))
     $writer.Write([byte]($s%256))

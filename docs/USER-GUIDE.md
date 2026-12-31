@@ -2,11 +2,20 @@
 
 [Overview](../README.md) · [Grid](#choose-your-grid) · [Zones](#choose-where-new-icons-go) · [Wallpaper](#color-waves) · [Review moves](#review-and-reverse-moves) · [Visibility](#hide-and-show-icons) · [Undo and redo](#undo-and-redo) · [Layouts](#create-a-second-profile) · [Settings profiles](#settings-profiles) · [Import and export](#export-and-import-a-layout) · [Quick actions](#quick-actions) · [Recovery](#recover-an-earlier-layout) · [Troubleshooting](#troubleshooting)
 
+## Design a layout offline
+
+1. Maximize the window or drag an edge. Select **Layout profiles** on the left. **Layouts** controls the live desktop. **Settings profiles** stores preferences.
+2. Select **New profile** and give it a name. The selected display supplies the initial grid and icons. Choose **Portrait** or **Landscape** above the preview and select an aspect ratio. Each orientation keeps its own aspect ratio, grid and icon positions. The app creates an initial arrangement for both, even if you only ever use one.
+3. Select a cell before changing the row or column count. Drag an icon or select the icon and then its destination. Drop it on another icon to swap their positions. Changes save locally without rearranging Windows.
+4. Use the arrows to switch designs. After connecting the destination display, select it and choose **Apply to display**. The app saves both grids and uses the orientation reported by the display. This creates a separate live profile and retains the previous layout. The ratio sets the preview proportions. Windows supplies the physical resolution. The app preserves icon ownership on other displays. Windows uses a shared icon size.
+
+![A portrait layout with its own grid](layout-profiles.png)
+
 ## First launch
 
 Run the x64 MSI for your Windows account. Search for **Desktop Guardian** in Start and open it. If the app is already running, this opens its window.
 
-The first launch uses Czech. Select the **upper-right tab** and choose **English** in the first row. The change applies immediately. Reopen any desktop or tray menu that was already on screen to see its translated labels. Names you give your profiles stay as you entered them.
+The first launch uses Czech. Select **Settings** at the bottom of the sidebar and choose **English** in the first row. The change applies immediately. Reopen any desktop or tray menu that was already on screen to see its translated labels. Names you give your profiles stay as you entered them.
 
 ![Settings with English selected and controls for appearance, automatic restoration, new icons and startup](settings.png)
 
@@ -18,12 +27,12 @@ The first launch uses Czech. Select the **upper-right tab** and choose **English
 
 ## Rotate or connect a display
 
-Desktop Guardian 2.8 switches automatically between a laptop in landscape, the same laptop in portrait and a desktop extended to another monitor. Rotating either display in a pair gives you another arrangement. Changing the resolution, scaling or position of a monitor keeps the same arrangement. Windows treats a duplicated desktop as one workspace.
+A monitor card shows landscape on the left and portrait on the right. The dot marks the current orientation. Rotating one monitor selects its other grid and keeps the remaining displays in place. When upgrading, Desktop Guardian looks for an existing arrangement under the same profile name. If it finds none, it prepares the second grid from the first one. Changing the resolution, scaling or position of a monitor keeps the same arrangement. Windows treats a duplicated desktop as one workspace.
 
 1. Select **Update layout** on the laptop to accept its current arrangement.
-2. Connect the other display and choose **Extend** in Windows, or rotate a display. Wait for Explorer to finish rearranging the desktop. On the first visit, Desktop Guardian uses the positions it sees. The previous setup stays in the library.
-3. Open **Layouts** and click a screen in the preview or choose it from the display menu. **1** is always the primary screen. The icon count and grid dimensions refer to the selected screen. Open **Grid** to change its rows or columns.
-4. Drag icons between screens on the Windows desktop. Choose **Update layout** to mark the icons on both screens as sorted. Use **New profile** to keep an alternative arrangement for this setup.
+2. Connect the other display and choose **Extend** in Windows, or rotate a display. Wait for Explorer to finish rearranging the desktop. When you first connect a new set of screens, Desktop Guardian uses the positions it sees. The previous setup stays in the library.
+3. In **Desktop overview**, click either preview or select **Edit grid** for the current orientation. **1** is the primary screen. Each preview shows its own grid dimensions and icon count.
+4. Drag icons between screens on the Windows desktop. Choose **Update layout** to mark the icons on both screens as sorted. This records the current orientation of each screen. The other orientation keeps its saved coordinates. New items take free cells. Use **New profile** to keep an alternative arrangement for this setup.
 5. Disconnect and reconnect the second display. The app restores the active profile for each setup. History, Undo and Redo follow that setup, including after a restart.
 
 ![Two screens with a separate grid on the portrait display](displays.png)
@@ -34,6 +43,8 @@ When upgrading with a second display connected, Desktop Guardian keeps the previ
 
 ## Choose your grid
 
+Choose **Landscape** or **Portrait** above the grid. Drag an icon onto a free cell to move it or onto another icon to swap their positions. Select [**Enlarge grid**](grid-portrait.png) for a larger workspace and press Esc to return to the controls.
+
 Click a cell on the **Grid** map or use the arrow keys. The highlighted cross marks the selected column and row. The line under the map shows the coordinates and the name of the icon at that spot.
 
 | To change the spacing | In the grid editor |
@@ -43,9 +54,9 @@ Click a cell on the **Grid** map or use the arrow keys. The highlighted cross ma
 | Close a gap | Click a cell in the gap and choose **Remove** beside **Column** or **Row**. |
 | Remove an occupied column or row | Select it and choose **Remove**. Its icons move to the nearest free cells after the gap closes. The other rows and columns retain their order. |
 
-Try several changes in the preview. Use **Undo** and **Redo** to step through them. Select **Apply grid** to save them together, or **Cancel** to discard them. If too few cells would remain for the visible icons, the editor rejects the removal.
+Switch back and forth while editing. Each orientation has its own **Undo** and **Redo** steps. Select **Apply grid** or **Save layout** to save both drafts together. If you only edited the inactive orientation, your Windows desktop stays in place. Use **Cancel** to discard the drafts. If too few cells would remain for the visible icons, the editor rejects the removal.
 
-![An example grid with 18 columns, 9 rows and an icon size of 44](grid.png)
+![An editable grid with orientation controls and independent rows and columns](grid.png)
 
 Each icon occupies a cell on its own display. For example, an icon in the third column and second row keeps that address when you change resolution. Desktop Guardian recalculates the pixel coordinates within the available work area, taking account of the taskbar and display scaling.
 
@@ -55,7 +66,7 @@ Each icon occupies a cell on its own display. For example, an icon in the third 
 
 ## Choose where new icons go
 
-Open **Zone**. Colored squares show the status of each icon. Dots are free cells. The highlighted rectangle is the preferred area for new items in the active profile.
+Open **Zone**. Switch orientations above the preview to edit each zone independently. Orange and red markers identify moved and new icons. Dots are free cells. The highlighted rectangle is the preferred area for new items in the active profile.
 
 | Option | How it fills |
 | --- | --- |
@@ -93,7 +104,7 @@ Open **Icons → New** or **Icons → Moved** and choose **Mark sorted** next to
 3. Open **Colors and picture** and save the appearance for this display. Return to the display menu and repeat for the other screen. For example, keep waves on the laptop and choose a photo on the external display.
 4. **Apply wallpaper** and **Restore wallpaper** work across all connected displays. The pictures, colors and saturation stay with each monitor when you rotate it or change the primary display. The icon layout still follows the particular setup and orientation.
 
-![A portrait monitor selected in Color waves, with its own preview and counts](display-waves.png)
+![The portrait preview of a monitor in Color waves](display-waves.png)
 
 ### Choose colors and a picture
 
@@ -164,13 +175,13 @@ Suppose you have a work desktop and want a separate arrangement for presentation
 3. Adjust the presentation grid or drag icons to new cells. The app saves the changes in **Presentation**.
 4. Choose your original profile under **Active profile** to restore the work layout, including its grid and icon size.
 
-Each profile stores its own grid, placement zone, sorting status, icon positions and visibility choices. New profiles inherit the current visibility choices. An item that is missing from the desktop cannot be recreated by restoring a layout.
+Each profile holds two sets of grid dimensions and icon positions per display. The primary display also keeps a placement zone per orientation. Visibility and sorting status follow the icons. New profiles inherit the current visibility choices. An item that is missing from the desktop cannot be recreated by restoring a layout.
 
 ## Export and import a layout
 
-**Export** saves the active profile, its grid, preferred icon size, placement zone, saved cells, sorting status and hidden items in a JSON file. Select **Layouts → Export**, choose a folder and file name, and select **Save**. Store the file somewhere private because icon identifiers can include full local paths.
+**Export** includes both orientations of every monitor in the active profile, preferred icon sizes, placement zones, saved cells, sorting status and hidden items in a JSON file. Select **Layouts → Export**, choose a folder and file name, and select **Save**. Store the file somewhere private because icon identifiers can include full local paths.
 
-**Import** adds a profile. Choose **Layouts → Import**, select a JSON file exported by Desktop Guardian, and open it. Connect the same number of displays as in the export. A two-display export includes both grids. The app selects the imported profile and gives it a unique name when needed. Your current profiles stay available. Language and appearance settings stay unchanged.
+**Import** adds a profile. Choose **Layouts → Import**, select a JSON file exported by Desktop Guardian, and open it. Connect the same number of displays as in the export. A two-display export includes four grids. When importing a paired layout, Desktop Guardian matches the saved sides to the current orientations. The app selects the imported profile and gives it a unique name when needed. Your current profiles stay available. Language and appearance settings stay unchanged.
 
 Desktop Guardian matches icons by their Windows identifiers. A different resolution is fine. If you have moved files to another computer, their identifiers may differ. The app rejects invalid files, duplicate cells and imports with no matching icons. It never uses an export to recreate files.
 
@@ -195,7 +206,7 @@ Applying a settings profile keeps the current layout selected and updates the pr
 
 ## Quick actions
 
-Left-click the shield near the clock to open the window. Right-click for the text menu. **Start at sign-in** shows a check mark when enabled. **Exit** stops the app for this session and leaves that check mark unchanged.
+Left-click the blue owl near the clock to open the window. Right-click for the text menu. **Start at sign-in** shows a check mark when enabled. **Exit** stops the app for this session and leaves that check mark unchanged.
 
 For the blue panel, right-click an empty area of the desktop and choose **Quick menu**. The header shows the active profile and the number of saved icons. Choose **Update layout** to save your current positions, or **Restore layout** to move icons back to the saved positions. To switch profiles or change settings, choose **Open app**.
 
@@ -217,7 +228,7 @@ Closing or minimizing the main window leaves the app running. Choose **Exit** in
 
 ### Start at sign-in
 
-A new installation enables **Settings → Start at sign-in** for your Windows account. Upgrades keep your choice. After you sign in, look for the shield near the clock or under the tray overflow arrow. The main window stays closed. If the taskbar is still loading, Desktop Guardian retries the tray icon automatically. Clear the check mark to disable automatic startup until you enable it again. If Windows has disabled the app separately, enable **Desktop Guardian** in **Task Manager → Startup apps**.
+A new installation enables **Settings → Start at sign-in** for your Windows account. Upgrades keep your choice. After you sign in, look for the blue owl near the clock or under the tray overflow arrow. The main window stays closed. If the taskbar is still loading, Desktop Guardian retries the tray icon automatically. Clear the check mark to disable automatic startup until you enable it again. If Windows has disabled the app separately, enable **Desktop Guardian** in **Task Manager → Startup apps**.
 
 ## Configure protection
 
@@ -225,7 +236,7 @@ A new installation enables **Settings → Start at sign-in** for your Windows ac
 | --- | --- |
 | **Auto-restore** | Corrects unexpected changes made by Windows. Deliberate drags still update your profile. Turning this off keeps snapping active. |
 | **Zone** | Choose where new icons arrive. Placement remains active when auto-restore is off. |
-| **Appearance** | **System** follows Windows by default. **Dark** uses a navy interface. **Blue** and **Light** keep a light background with a blue or neutral header. Saved profiles retain their choices. |
+| **Appearance** | **System** follows Windows by default. **Dark** uses a navy interface. **Blue** uses a pale blue background and **Light** uses a neutral background. Saved profiles retain their choices. |
 | **Start at sign-in** | Starts the app in the system tray when you sign in. |
 
 ## Recover an earlier layout

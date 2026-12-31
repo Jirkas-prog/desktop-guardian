@@ -1,3 +1,4 @@
+mod finder;
 use crate::{
     engine::{Action, Engine, IconFilter},
     grid::{Axis, Edit, RELATIVE},
@@ -25,8 +26,9 @@ use windows_sys::{
             Controls::{DRAWITEMSTRUCT, EM_SETSEL},
             HiDpi::*,
             Input::KeyboardAndMouse::{
-                GetFocus, GetKeyState, RegisterHotKey, SetFocus, UnregisterHotKey, MOD_CONTROL,
-                MOD_NOREPEAT, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
+                GetCapture, GetFocus, GetKeyState, RegisterHotKey, ReleaseCapture, SetCapture,
+                SetFocus, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, VK_CONTROL, VK_DOWN,
+                VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
             },
             Shell::{NIM_ADD, NIM_DELETE, NIM_MODIFY},
             WindowsAndMessaging::*,
@@ -35,7 +37,10 @@ use windows_sys::{
 };
 
 const CLASS: *const u16 = w!("DesktopGuardianWindow");
-const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+const REFLOW: u32 = 180;
+const DRAG_ABORT: u32 = 181;
+const CELLS: u32 = (WIDTH * HEIGHT) as u32;
+const STYLE: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 const TRAY_MENU: u32 = 37;
 const DISPLAY_CHANGED: u32 = 36;
 const TICK: u32 = 30;
@@ -51,6 +56,11 @@ thread_local! {
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if matches!(msg, WM_COMMAND | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
+        if let Some(result) = finder::notify(hwnd, msg, wp, lp, view_dark()) {
+            return result;
+        }
+    }
     let send = |id: u32| {
         PostMessageW(hwnd, ACTION, id as usize, 0);
     };
@@ -59,14 +69,35 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_CTLCOLOREDIT if lp != 0 && matches!(GetDlgCtrlID(lp as HWND) as u32, SEARCH | EDIT) => {
             return edit_brush(wp as _)
         }
-        WM_LBUTTONDOWN => {
-            let dpi = window_scale(hwnd, GetDpiForWindow(hwnd));
-            let x = (lp as u16 as i16 as i32 * 96 + dpi / 2) / dpi;
-            let y = ((lp >> 16) as u16 as i16 as i32 * 96 + dpi / 2) / dpi;
-            if x >= 0 && y >= 0 {
-                send(PICK + (y * WIDTH + x) as u32);
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE => {
+            if msg != WM_LBUTTONDOWN && GetCapture() != hwnd {
+                return DefWindowProcW(hwnd, msg, wp, lp);
+            }
+            let viewport =
+                crate::viewport::Viewport::read(hwnd, window_scale(hwnd, GetDpiForWindow(hwnd)));
+            let pos = viewport.point(lp).filter(|&(x, y)| x < WIDTH && y < HEIGHT);
+            if msg == WM_LBUTTONDOWN {
+                if let Some((x, y)) = pos {
+                    if IsWindowVisible(GetDlgItem(hwnd, APPLY as i32)) != 0
+                        || IsWindowVisible(GetDlgItem(hwnd, PLAN_APPLY as i32)) != 0
+                    {
+                        SetCapture(hwnd);
+                    }
+                    send(PICK + (y * WIDTH + x) as u32);
+                }
+            } else if msg == WM_LBUTTONUP {
+                if let Some((x, y)) = pos {
+                    send(PICK + 2 * CELLS + (y * WIDTH + x) as u32);
+                } else {
+                    send(DRAG_ABORT);
+                }
+                ReleaseCapture();
+            } else if let Some((x, y)) = pos {
+                SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
+                send(PICK + CELLS + (y * WIDTH + x) as u32);
             }
         }
+        WM_CAPTURECHANGED | WM_CANCELMODE => send(DRAG_ABORT),
         WM_ERASEBKGND => return 1,
         WM_DRAWITEM if lp != 0 => {
             draw_button(&*(lp as *const DRAWITEMSTRUCT));
@@ -103,12 +134,19 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             DEFERRED.with_borrow_mut(|pending| pending.push_back(wp));
             EndMenu();
         }
+        WM_GETMINMAXINFO => {
+            let m = &mut *(lp as *mut MINMAXINFO);
+            let scale = window_scale(hwnd, GetDpiForWindow(hwnd)).min(108);
+            let (w, h) = size((scale * 4 / 5).max(64));
+            m.ptMinTrackSize = POINT { x: w, y: h };
+            return 0;
+        }
         WM_SIZE if wp == SIZE_MINIMIZED as usize => send(HIDE),
+        WM_SIZE => send(REFLOW),
         _ if msg != 0 && TASKBAR_CREATED.with(|&m| m == msg) => send(RECREATE_TRAY),
         WM_DPICHANGED => {
             let rect = &*(lp as *const RECT);
-            let scale = window_scale(hwnd, (wp & 0xffff) as u32);
-            let (w, h) = size(scale);
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
             SetWindowPos(
                 hwnd,
                 null_mut(),
@@ -130,8 +168,8 @@ unsafe fn size(dpi: i32) -> (i32, i32) {
     let mut r = RECT {
         left: 0,
         top: 0,
-        right: px(WIDTH, dpi),
-        bottom: px(HEIGHT, dpi),
+        right: px(WIDTH + crate::viewport::NAV, dpi),
+        bottom: px(HEIGHT + crate::viewport::TOP, dpi),
     };
     AdjustWindowRectExForDpi(&mut r, STYLE, 0, 0, dpi as u32);
     (r.right - r.left, r.bottom - r.top)
@@ -145,12 +183,16 @@ unsafe fn work(hwnd: HWND) -> RECT {
 }
 unsafe fn window_scale(hwnd: HWND, dpi: u32) -> i32 {
     let area = work(hwnd);
-    let max_x = (area.right - area.left - 24) * 96 / WIDTH;
-    let max_y = (area.bottom - area.top - 96) * 96 / HEIGHT;
+    let max_x = (area.right - area.left - 24) * 96 / (WIDTH + crate::viewport::NAV);
+    let max_y = (area.bottom - area.top - 96) * 96 / (HEIGHT + crate::viewport::TOP);
     (dpi as i32).min(max_x).min(max_y).max(72)
 }
 unsafe fn open(hwnd: HWND) {
-    ShowWindow(hwnd, SW_RESTORE);
+    if IsIconic(hwnd) != 0 {
+        ShowWindow(hwnd, SW_RESTORE);
+    } else if IsWindowVisible(hwnd) == 0 {
+        ShowWindow(hwnd, SW_SHOW);
+    }
     if IsWindowVisible(hwnd) == 0 {
         ShowWindow(hwnd, SW_SHOWNORMAL);
     }
@@ -212,7 +254,14 @@ impl Window {
         let e = &self.app;
         let s = &e.store;
         let t = |k| s.language.get(k);
-        if id == DISPLAY_PICK {
+        if id == PLAN_RATIO {
+            if let Some(t) = e.template() {
+                for (i, &(x, y)) in crate::templates::RATIOS.iter().enumerate() {
+                    let (a, b) = if t.portrait { (y, x) } else { (x, y) };
+                    menu.item(RATIO_BASE + i as u32, &format!("{a} : {b}"), i == t.ratio);
+                }
+            }
+        } else if id == DISPLAY_PICK {
             for i in 0..e.displays.len() {
                 menu.item(DISPLAY_BASE + i as u32, &e.display_name(i), i == e.panel);
             }
@@ -295,14 +344,111 @@ impl Window {
     }
     unsafe fn command(&mut self, id: u32) -> Result<(), Text> {
         let e = &mut self.app;
+        if id < PICK && id != DRAG_ABORT {
+            e.drag = None;
+            e.template_move = None;
+        }
+        let id = match id {
+            EDIT_MONITOR | EDIT_SECOND => {
+                let index = preview_slots(e).nth((id - EDIT_MONITOR) as usize);
+                if let Some(index) = index {
+                    e.panel = index;
+                    e.preview_other = false;
+                    e.sample = 0;
+                    e.palette = e.store.palette(index);
+                }
+                GRID
+            }
+            GO_WAVES | WALL_CARD => WAVES,
+            LAYOUTS_CARD => PLANS,
+            GO_PRESETS => PRESETS,
+            ZONE_CARD | GO_ZONE => ZONE,
+            _ => id,
+        };
         match id {
+            GUIDE => {
+                let cs = e.store.language == Language::Cs;
+                let info = if cs {
+                    "Kliknutím na Upravit otevřete mřížku monitoru.\nProfily rozložení lze připravit i bez připojeného monitoru.\n\nCtrl+K   Hledat funkce a profily\nCtrl+F   Najít ikonu\nCtrl+Z / Ctrl+Y   Zpět a znovu"
+                } else {
+                    "Choose Edit grid on a display to change its grid.\nYou can prepare a layout profile even without its display.\n\nCtrl+K   Find tools and profiles\nCtrl+F   Find an icon\nCtrl+Z / Ctrl+Y   Undo and redo"
+                };
+                MessageBoxW(
+                    self.hwnd,
+                    wide(info).as_ptr(),
+                    wide(e.store.language.get(Text::Title)).as_ptr(),
+                    MB_OK | MB_ICONINFORMATION,
+                );
+            }
             DISPLAY_CHANGED => self.app.display_changed(),
             OPEN => open(self.hwnd),
             HOME => self.page = Page::Home,
+            PLANS => {
+                self.page = Page::Templates;
+                open(self.hwnd);
+            }
+            PLAN_NEW => self.page = Page::NewTemplate,
+            PLAN_PREV | PLAN_NEXT => {
+                let n = e.store.templates.len();
+                if n > 0 {
+                    e.template_index = if id == PLAN_NEXT {
+                        (e.template_index + 1) % n
+                    } else {
+                        (e.template_index + n - 1) % n
+                    };
+                    e.template_cell = (0, 0);
+                }
+            }
+            PLAN_DELETE if e.template().is_some() => {
+                let l = e.store.language;
+                if MessageBoxW(
+                    self.hwnd,
+                    wide(l.get(Text::PlanDelete)).as_ptr(),
+                    wide(l.get(Text::Title)).as_ptr(),
+                    MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2,
+                ) == IDYES
+                {
+                    let i = e.template_index;
+                    e.change(|s| {
+                        s.templates.remove(i);
+                    })?;
+                    e.template_index = i.min(e.store.templates.len().saturating_sub(1));
+                    e.template_cell = (0, 0);
+                }
+            }
+            PLAN_WIDE | PLAN_TALL if self.page == Page::Grid => e.choose_side(id == PLAN_TALL)?,
+            PLAN_WIDE | PLAN_TALL
+                if matches!(self.page, Page::Waves | Page::Colors | Page::Area) =>
+            {
+                let index = if self.page == Page::Area { 0 } else { e.panel };
+                let other = e.portrait(index) != (id == PLAN_TALL);
+                if other != e.preview_other {
+                    e.preview_other = other;
+                    if self.page == Page::Area {
+                        e.begin_region();
+                    }
+                }
+            }
+            PLAN_WIDE | PLAN_TALL => e.edit_template(|t, _| {
+                t.rotate(id == PLAN_TALL);
+                Ok((0, 0))
+            })?,
+            i if (RATIO_BASE..RATIO_BASE + crate::templates::RATIOS.len() as u32).contains(&i) => e
+                .edit_template(|t, cell| {
+                    t.ratio = (i - RATIO_BASE) as usize;
+                    Ok(cell)
+                })?,
+            PLAN_APPLY => {
+                e.apply_template()?;
+                self.page = Page::Home;
+            }
+            UNDO | REDO if matches!(self.page, Page::Templates | Page::NewTemplate) => {}
+
             CANCEL => {
                 self.page = match self.page {
                     Page::Presets | Page::Waves => Page::Settings,
                     Page::SavePreset => Page::Presets,
+                    Page::NewTemplate => Page::Templates,
                     Page::Colors => Page::Waves,
                     _ => Page::Home,
                 }
@@ -322,7 +468,10 @@ impl Window {
                 let mut buf = [0u16; 50];
                 let len = GetDlgItemTextW(self.hwnd, EDIT as i32, buf.as_mut_ptr(), 50);
                 let name = String::from_utf16_lossy(&buf[..len as usize]);
-                if self.page == Page::SavePreset {
+                if self.page == Page::NewTemplate {
+                    e.create_template(&name)?;
+                    self.page = Page::Templates;
+                } else if self.page == Page::SavePreset {
                     e.add_preset(
                         Preset {
                             name,
@@ -336,6 +485,7 @@ impl Window {
                     self.page = Page::Home;
                 }
             }
+            ZOOM_GRID if self.page == Page::Grid => e.grid_expanded = !e.grid_expanded,
             GRID => {
                 if self.page != Page::Grid {
                     e.begin_draft();
@@ -417,8 +567,7 @@ impl Window {
                 e.icon_page = 0;
             }
             UNDO | REDO => {
-                if self.page == Page::Grid && (!e.draft_undo.is_empty() || !e.draft_redo.is_empty())
-                {
+                if self.page == Page::Grid && (e.editing_other || e.draft_history_available()) {
                     e.draft_history(id == UNDO)?;
                 } else {
                     e.manual(if id == UNDO {
@@ -435,7 +584,9 @@ impl Window {
                     }
                 }
             }
-            STEP_FIRST..=STEP_LAST | LEFT_OF | ABOVE if self.page == Page::Grid => {
+            STEP_FIRST..=STEP_LAST | LEFT_OF | ABOVE
+                if matches!(self.page, Page::Grid | Page::Templates) =>
+            {
                 let op = match id {
                     44 => Some((Axis::Column, Edit::Remove)),
                     45 => Some((Axis::Column, Edit::After)),
@@ -445,37 +596,112 @@ impl Window {
                     ABOVE => Some((Axis::Row, Edit::Before)),
                     _ => None,
                 };
-                e.draft_step(op, if id == 48 { -1 } else { 1 })?;
+                let delta = if id == 48 { -1 } else { 1 };
+                if self.page == Page::Templates {
+                    e.step_template(op, delta)?;
+                } else {
+                    e.draft_step(op, delta)?;
+                }
             }
             APPLY => {
-                e.manual(Action::Apply)?;
+                e.save_drafts()?;
                 self.page = Page::Home;
             }
+            DRAG_ABORT => {
+                e.drag = None;
+            }
             i if i >= PICK => {
-                if self.page == Page::Home && e.displays.len() == 2 {
-                    let (u, v) = ((i - PICK) as i32 % WIDTH, (i - PICK) as i32 / WIDTH);
-                    for (index, [x, y, w, h]) in previews(e) {
-                        if (x..x + w).contains(&u) && (y..y + h + 30).contains(&v) {
-                            e.panel = index;
-                            e.begin_draft();
+                let code = (i - PICK) / CELLS;
+                let local = (i - PICK) % CELLS;
+                let (u, w) = ((local as i32) % WIDTH, (local as i32) / WIDTH);
+                if self.page == Page::Home && code == 0 {
+                    let selected = previews(e).into_iter().find(|(_, [x, y, a, b])| {
+                        (*x..*x + *a).contains(&u) && (*y..*y + *b).contains(&w)
+                    });
+                    if let Some((index, area)) = selected {
+                        let tall = u >= side_area(area, true)[0];
+                        e.panel = index;
+                        e.palette = e.store.palette(index);
+                        e.begin_draft();
+                        e.choose_side(tall)?;
+                        self.page = Page::Grid;
+                    }
+                    return Ok(());
+                }
+                let v = crate::viewport::Viewport::read(
+                    self.hwnd,
+                    window_scale(self.hwnd, GetDpiForWindow(self.hwnd)),
+                );
+                if let Some(bounds) = editor_area(e, self.page, v) {
+                    let spec = match self.page {
+                        Page::Templates => e.template().ok_or(Text::NoProfile)?.spec,
+                        Page::Area => e.region_spec,
+                        _ => e.draft.spec(),
+                    };
+                    let at = cell_at(bounds, spec, (v.x(u), v.y(w)));
+                    let Some(dest) = at else {
+                        if code != 1 {
+                            e.drag = None;
+                            e.template_move = None;
                         }
+                        return Ok(());
+                    };
+                    if self.page == Page::Area {
+                        if code == 0 {
+                            e.pick_region(dest);
+                        }
+                        return Ok(());
                     }
-                } else if self.page == Page::Grid {
-                    let [x, y, w, h] = fit_grid(GRID_BOX, e.displays.get(e.panel));
-                    let dx = (i - PICK) as i32 % WIDTH - x - 10;
-                    let dy = (i - PICK) as i32 / WIDTH - y - 9;
-                    let spec = e.draft.spec();
-                    if (0..w - 20).contains(&dx) && (0..h - 18).contains(&dy) {
-                        e.draft.selected =
-                            (dx * spec.columns / (w - 20), dy * spec.rows / (h - 18));
-                    }
-                } else if self.page == Page::Area {
-                    let [x, y, w, h] = fit_grid(ZONE_BOX, e.displays.first());
-                    let dx = (i - PICK) as i32 % WIDTH - x - 10;
-                    let dy = (i - PICK) as i32 / WIDTH - y - 9;
-                    let s = e.store.spec();
-                    if (0..w - 20).contains(&dx) && (0..h - 18).contains(&dy) {
-                        e.pick_region((dx * s.columns / (w - 20), dy * s.rows / (h - 18)));
+                    let template = self.page == Page::Templates;
+                    let select = |e: &mut Engine| {
+                        if template {
+                            e.template_cell = dest
+                        } else {
+                            e.draft.selected = dest
+                        }
+                    };
+                    match code {
+                        0 => {
+                            // The old two-click template interaction remains available.
+                            if template {
+                                if let Some(id) = e.template_move.take() {
+                                    e.move_template_icon(&id, dest)?;
+                                    e.drag = None;
+                                    return Ok(());
+                                }
+                            }
+                            let cells = if template {
+                                &e.template().ok_or(Text::NoProfile)?.cells
+                            } else {
+                                &e.draft.layout.icons
+                            };
+                            let id = cells
+                                .iter()
+                                .find_map(|(id, &p)| (p == dest).then(|| id.clone()));
+                            if template {
+                                e.template_move = id.clone();
+                            }
+                            e.drag = id.map(|id| (id, dest));
+                            select(e);
+                        }
+                        1 => {
+                            if e.drag.is_some() {
+                                select(e);
+                            }
+                        }
+                        2 => {
+                            if let Some((id, from)) = e.drag.take() {
+                                if from != dest {
+                                    if template {
+                                        e.template_move = None;
+                                        e.move_template_icon(&id, dest)?;
+                                    } else {
+                                        e.move_icon(&id, dest)?;
+                                    }
+                                }
+                            }
+                        }
+                        _ => (),
                     }
                 }
             }
@@ -500,6 +726,7 @@ impl Window {
             CS | EN => e.language(if id == CS { Language::Cs } else { Language::En })?,
             STARTUP => e.toggle_startup()?,
             ZONE => {
+                e.preview_other = false;
                 e.begin_region();
                 self.page = Page::Area;
                 open(self.hwnd);
@@ -567,6 +794,7 @@ impl Window {
                 }
             }
             WAVES => {
+                e.preview_other = false;
                 e.sample = 0;
                 self.page = Page::Waves;
                 open(self.hwnd);
@@ -619,7 +847,7 @@ impl Window {
                 };
             }
             APPLY_ZONE if self.page == Page::Area => {
-                e.manual(Action::Region)?;
+                e.save_region()?;
                 self.page = Page::Home;
             }
             SORT_ALL if self.page == Page::Waves => e.manual(Action::Sorted(None))?,
@@ -630,6 +858,7 @@ impl Window {
                 let index = (i - DISPLAY_BASE) as usize;
                 if index < e.displays.len() {
                     e.panel = index;
+                    e.preview_other = false;
                     e.sample = 0;
                     e.palette = e.store.palette(index);
                     e.begin_draft();
@@ -648,6 +877,7 @@ impl Window {
     unsafe fn events(&mut self) {
         let hwnd = self.hwnd;
         let mut m: MSG = zeroed();
+        let mut finder = None;
         let mut interval = self.app.tick_ms();
         SetTimer(hwnd, 1, interval, None);
         let mut registered = false;
@@ -660,6 +890,30 @@ impl Window {
                 m.wParam = command;
             } else if GetMessageW(&mut m, null_mut(), 0, 0) <= 0 {
                 break;
+            }
+            if let Some(action) = finder::Finder::<u32>::route(&mut finder, &m) {
+                if let Some(mut id) = action {
+                    if id >= TEMPLATE_RESULT {
+                        self.app.template_index = (id - TEMPLATE_RESULT) as usize;
+                        self.app.template_cell = (0, 0);
+                        id = PLANS;
+                    }
+                    PostMessageW(hwnd, ACTION, id as usize, 0);
+                }
+                continue;
+            }
+            if finder::shortcut(&m)
+                || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize)
+            {
+                finder = finder::Finder::open(
+                    hwnd,
+                    self.app.store.language == Language::Cs,
+                    commands(&self.app),
+                );
+                continue;
+            }
+            if m.message == ACTION && matches!(m.wParam as u32, HIDE | REFLOW | QUIT) {
+                finder = None;
             }
             if m.message == WM_HOTKEY && m.wParam == SELECT_VISIBLE as usize && m.hwnd == hwnd {
                 if self.app.selection_focus() {
@@ -718,7 +972,7 @@ impl Window {
                         p.hide();
                     }
                 }
-                if matches!(id, THEME | PROFILE | HISTORY | DISPLAY_PICK) {
+                if matches!(id, THEME | PROFILE | HISTORY | DISPLAY_PICK | PLAN_RATIO) {
                     id = self.menu(id);
                     if id == 0 {
                         continue;
@@ -734,6 +988,7 @@ impl Window {
                 if id == MINIMAL {
                     self.app.minimal(!self.app.guard_only);
                     ShowWindow(hwnd, SW_HIDE);
+                    release_grid_icons();
                     self.refresh(false);
                     continue;
                 }
@@ -742,6 +997,41 @@ impl Window {
                 }
                 if id == HIDE {
                     ShowWindow(hwnd, SW_HIDE);
+                    release_grid_icons();
+                    continue;
+                }
+                if id == REFLOW {
+                    if IsWindowVisible(hwnd) != 0 {
+                        refresh(
+                            hwnd,
+                            &self.app,
+                            self.page,
+                            window_scale(hwnd, GetDpiForWindow(hwnd)),
+                        );
+                    }
+                    continue;
+                }
+                if id == DRAG_ABORT {
+                    if self.app.drag.take().is_some() {
+                        self.app.template_move = None;
+                        self.refresh(false);
+                    }
+                    continue;
+                }
+                if (PICK + CELLS..PICK + 2 * CELLS).contains(&id) {
+                    if self.app.drag.is_none() {
+                        continue;
+                    }
+                    let selected = (self.app.template_cell, self.app.draft.selected);
+                    let _ = self.command(id);
+                    if selected != (self.app.template_cell, self.app.draft.selected) {
+                        refresh(
+                            hwnd,
+                            &self.app,
+                            self.page,
+                            window_scale(hwnd, GetDpiForWindow(hwnd)),
+                        );
+                    }
                     continue;
                 }
                 if id != TICK && id != RELOAD && id != RECREATE_TRAY {
@@ -765,7 +1055,13 @@ impl Window {
                 let search = GetDlgItem(hwnd, SEARCH as i32);
                 let searching =
                     self.page == Page::Icons && !search.is_null() && GetFocus() == search;
-                if ctrl && key == 70 && !matches!(self.page, Page::Create | Page::SavePreset) {
+                if ctrl
+                    && key == 70
+                    && !matches!(
+                        self.page,
+                        Page::Create | Page::SavePreset | Page::NewTemplate
+                    )
+                {
                     if self.page != Page::Icons {
                         self.page = Page::Icons;
                         self.app.filter = IconFilter::All;
@@ -783,8 +1079,10 @@ impl Window {
                     SendMessageW(search, EM_SETSEL, 0, -1);
                     continue;
                 }
-                if !matches!(self.page, Page::Create | Page::SavePreset)
-                    && !searching
+                if !matches!(
+                    self.page,
+                    Page::Create | Page::SavePreset | Page::NewTemplate
+                ) && !searching
                     && ctrl
                     && matches!(key, 89 | 90)
                 {
@@ -813,11 +1111,14 @@ impl Window {
                         CLEAR_QUERY
                     }
                     VK_RETURN if searching => continue,
+                    VK_ESCAPE if self.page == Page::Grid && self.app.grid_expanded => ZOOM_GRID,
                     VK_ESCAPE
                         if matches!(
                             self.page,
                             Page::Create
                                 | Page::SavePreset
+                                | Page::Templates
+                                | Page::NewTemplate
                                 | Page::Grid
                                 | Page::Area
                                 | Page::Waves
@@ -830,7 +1131,10 @@ impl Window {
                     VK_ESCAPE => HIDE,
                     VK_RETURN
                         if GetFocus() == GetDlgItem(hwnd, EDIT as i32)
-                            && matches!(self.page, Page::Create | Page::SavePreset) =>
+                            && matches!(
+                                self.page,
+                                Page::Create | Page::SavePreset | Page::NewTemplate
+                            ) =>
                     {
                         CREATE
                     }

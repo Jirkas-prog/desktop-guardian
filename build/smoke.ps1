@@ -220,17 +220,21 @@ try {
         "Window icon $role verified at $size px ($dpi DPI)."
     }
     if ($Displays) {
-        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Assert-GuardianLabel 122 'Edit grid'
+        Assert-GuardianLabel 123 'Edit grid'
         Save-GuardianScreen 'displays'
-        $client = [GuardianTest+Box]::new()
-        $null=[GuardianTest]::GetClientRect($hwnd,[ref]$client)
-        foreach($x in 140,370) {
-            $cx=[int]($x*$client.width/784)
-            $cy=[int](225*$client.height/574)
-            $null=[GuardianTest]::PostMessageW($hwnd,0x201,1,($cx+($cy -shl 16)))
-            Start-Sleep -Milliseconds 250
-            if ($x -eq 140) {Assert-GuardianLabel 112 'Display 1/2  ·  Landscape'}
-            else {Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'}
+        foreach ($card in 122,123) {
+            Invoke-GuardianButton $card
+            Assert-GuardianLabel 118 'Landscape'
+            Assert-GuardianLabel 119 'Portrait'
+            Assert-GuardianLabel 43 'Apply grid'
+            $inactive = if ($card -eq 122) {119} else {118}
+            Invoke-GuardianButton $inactive
+            Assert-GuardianLabel 43 'Save layout'
+            Invoke-GuardianButton 131
+            Assert-GuardianLabel 131 'Shrink grid'
+            Invoke-GuardianButton 131
+            Invoke-GuardianButton 22
         }
         Invoke-GuardianButton 11
         Invoke-GuardianButton 69
@@ -245,13 +249,13 @@ try {
         Invoke-GuardianButton 40
         Invoke-GuardianButton 45
         Invoke-GuardianButton 43
-        Assert-GuardianLabel 112 'Display 2/2  ·  Portrait'
+        Assert-GuardianLabel 123 'Edit grid'
         Invoke-GuardianButton 52
         Invoke-GuardianButton 53
         Invoke-GuardianButton 11
         Invoke-GuardianButton 16
         Invoke-GuardianButton 10
-        Assert-GuardianLabel 112 'Monitor 2/2  ·  Na výšku'
+        Assert-GuardianLabel 123 'Upravit'
         Save-GuardianScreen 'displays-cs'
         Invoke-GuardianButton 11
         Invoke-GuardianButton 69
@@ -439,9 +443,11 @@ try {
     Assert-GuardianLabel 43 'Apply grid'
     $client = [GuardianTest+Box]::new()
     $null=[GuardianTest]::GetClientRect($hwnd,[ref]$client)
-    $cx=[int](157*$client.width/784)
-    $cy=[int](215*$client.height/574)
+    # Select a central cell inside the aspect-fitted grid at any scale.
+    $cx=[int](0.35*$client.width)
+    $cy=[int](0.48*$client.height)
     $null=[GuardianTest]::PostMessageW($hwnd,0x201,1,($cx+($cy -shl 16)))
+    $null=[GuardianTest]::PostMessageW($hwnd,0x202,0,($cx+($cy -shl 16)))
     Start-Sleep -Milliseconds 100
     Invoke-GuardianButton 50
     Invoke-GuardianButton 52
@@ -496,7 +502,8 @@ try {
         Remove-Item -LiteralPath $exchange
         'Export and import through native file dialogs passed.'
     }
-    Invoke-GuardianButton 13
+    # The New profile command now lives in the active profile menu.
+    $null=[GuardianTest]::PostMessageW($hwnd,0x8002,13,0)
     Assert-GuardianLabel 23 'Create'
     $null=[GuardianTest]::SendMessageW((Get-GuardianControl 24),12,0,[Text.StringBuilder]::new("Studio"))
     Invoke-GuardianButton 23

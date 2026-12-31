@@ -176,7 +176,14 @@ fn scenes(
 pub fn preview_size(e: &crate::engine::Engine) -> (i32, i32) {
     e.displays
         .get(e.panel)
-        .map(|d| d.dimensions())
+        .map(|d| {
+            let (w, h) = d.dimensions();
+            if e.preview_other {
+                (h, w)
+            } else {
+                (w, h)
+            }
+        })
         .unwrap_or((1, 1))
 }
 pub fn preview(
@@ -187,11 +194,15 @@ pub fn preview(
     h: usize,
     demo: bool,
 ) -> Result<Vec<u32>, Text> {
-    let g = e
+    let mut g = e
         .displays
         .get(e.panel)
         .ok_or(Text::DisplayMismatch)?
         .wall_grid();
+    if e.preview_other {
+        std::mem::swap(&mut g.width, &mut g.height);
+        std::mem::swap(&mut g.left, &mut g.top);
+    }
     let (width, height) = preview_size(e);
     let mut scene = Scene::new(g, l, width, height, palette);
     if demo {

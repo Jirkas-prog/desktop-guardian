@@ -44,6 +44,8 @@ pub struct MoveOrigin {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Layout {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub other: BTreeMap<usize, crate::pairs::Side>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extra: Vec<GridSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +67,10 @@ impl Layout {
     pub fn valid(&self) -> bool {
         self.grid.is_some_and(|spec| {
             spec.valid()
+                && self
+                    .other
+                    .iter()
+                    .all(|(i, side)| *i <= self.extra.len() && side.valid())
                 && (!self.icons.is_empty() || !self.hidden.is_empty())
                 && self.extra.iter().all(|s| s.valid() && s.size == spec.size)
                 && {
@@ -126,7 +132,25 @@ impl Layout {
                 self.origins.remove(id);
             }
         }
+        let changed_panels = self.icons.len() != cells.len()
+            || cells.iter().any(|(id, &p)| {
+                self.icons.get(id).is_none_or(|&prev| {
+                    crate::displays::monitor(prev) != crate::displays::monitor(p)
+                })
+            });
         self.icons = cells;
+        if changed_panels {
+            self.sync_sides();
+        }
+    }
+    pub fn sync_sides(&mut self) {
+        for i in self.other.keys().copied().collect::<Vec<_>>() {
+            let side = &self.other[&i];
+            if let Ok(panel) = side.fit(self.panel(i)) {
+                self.other
+                    .insert(i, crate::pairs::Side::from_panel(&panel, side.portrait));
+            }
+        }
     }
 
     pub fn accept_icon(&mut self, id: &str) {
@@ -184,6 +208,7 @@ impl Layout {
         Self {
             name,
             extra: vec![],
+            other: Default::default(),
             grid: None,
             hidden: Icons::new(),
             pending: Default::default(),
@@ -214,6 +239,10 @@ pub struct Profiles {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Store {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_view: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<crate::templates::Template>,
     #[serde(default)]
     pub setup: String,
     #[serde(default)]
@@ -242,6 +271,8 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Self {
         Self {
+            templates: vec![],
+            last_view: Default::default(),
             setup: String::new(),
             saved_setups: BTreeMap::new(),
             language: Language::Cs,
@@ -277,7 +308,8 @@ impl Store {
     }
 
     fn valid_state(s: &Self) -> bool {
-        if !s.style.valid()
+        if s.templates.iter().any(|t| !t.valid())
+            || !s.style.valid()
             || s.display_styles.values().any(|style| !style.valid())
             || s.presets.iter().any(|p| !p.valid())
             || s.screens.values().any(|p| p.active >= p.items.len())
@@ -441,7 +473,8 @@ impl Store {
     pub fn capture(&mut self, key: &str, icons: Icons) {
         if let Some(p) = self.screens.get_mut(key) {
             let slot = &mut p.items[p.active];
-            let fresh = Layout::new(slot.name.clone(), icons);
+            let mut fresh = Layout::new(slot.name.clone(), icons);
+            fresh.other = slot.other.clone();
             let old = std::mem::replace(slot, fresh);
             self.history.insert(0, (key.into(), old));
             self.history.truncate(50);
@@ -547,6 +580,10 @@ pub fn import_layout(path: &Path) -> Result<Layout, Text> {
     let layout = file.layout;
     if file.desktop_guardian != if layout.extra.is_empty() { 1 } else { 2 }
         || !layout.valid()
+        || layout
+            .other
+            .values()
+            .any(|side| side.cells.keys().any(|id| id.to_lowercase() != *id))
         || layout.name.chars().count() > 64
         || layout.name.chars().any(char::is_control)
         || layout
@@ -613,6 +650,7 @@ fn import(xml: &str) -> Result<Store, Text> {
                 Layout {
                     name: String::new(),
                     extra: vec![],
+                    other: Default::default(),
                     grid: None,
                     hidden: Icons::new(),
                     pending: Default::default(),

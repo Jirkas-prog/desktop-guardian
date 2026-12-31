@@ -1,19 +1,23 @@
-<img align="right" src="docs/guardian.png" width="82" height="82" alt="Desktop Guardian shield">
+<img align="right" src="docs/guardian.png" width="82" height="82" alt="Desktop Guardian owl">
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.10.0/DesktopGuardian-2.10.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.10.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.10.0/DesktopGuardian-2.10.0-x64.msi.sha256) · [Jirka Store](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.11.0/DesktopGuardian-2.11.0-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.11.0) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.11.0/DesktopGuardian-2.11.0-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
 
 **Keep your Windows desktop in order.** Make space between groups of icons, hide shortcuts for a presentation and undo a change in one click. Desktop Guardian remembers separate layouts for landscape, portrait and multiple displays. Each monitor can have its own wallpaper.
 
 [Quick start](#quick-start) · [Grid](docs/USER-GUIDE.md#choose-your-grid) · [New icons](docs/USER-GUIDE.md#choose-where-new-icons-go) · [Color waves](docs/USER-GUIDE.md#color-waves) · [Review moves](docs/USER-GUIDE.md#review-and-reverse-moves) · [Settings profiles](docs/USER-GUIDE.md#settings-profiles) · [Layout files](docs/USER-GUIDE.md#export-and-import-a-layout) · [Build and test](docs/DEVELOPMENT.md)
 
-![Desktop Guardian with a blue navigation bar and an example layout of 29 icons](docs/layouts.png)
+![Resizable window and two example monitors](docs/displays.png)
+
+Each monitor card in 2.11 has two previews. **Landscape** is on the left and **Portrait** is on the right. The dot marks the orientation currently in use. Click either preview to edit its grid and drag icons. You can also [design a layout for a disconnected monitor](docs/USER-GUIDE.md#design-a-layout-offline). The **Wallpaper** page previews your actual background settings.
+
+Hover over a navigation icon to see its name. Press **Ctrl+K** to find a page or a saved layout profile. Select a result with the arrow keys and press Enter. Press Esc to dismiss the search. **Ctrl+F** still searches individual desktop icons.
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.10.0-x64.msi` and open **Desktop Guardian** from Start.
-2. To switch from Czech to English, select the upper-right tab, then choose **English** in the first row.
+1. Run `DesktopGuardian-2.11.0-x64.msi` and open **Desktop Guardian** from Start.
+2. To switch from Czech to English, select **Settings** at the bottom of the sidebar, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
 
@@ -21,11 +25,11 @@ Drag an icon to a new location. When you release it, the app snaps it to the nea
 
 ## Switch between displays
 
-Rotate the laptop or connect a second display in **Extend** mode. Desktop Guardian remembers a separate layout for each setup. Return to a familiar setup and your icons go back to their own screens. Changing resolution or scaling keeps the same layout.
+Rotate the laptop or connect a second display in **Extend** mode. Desktop Guardian remembers both orientations for each monitor in a profile. Each orientation has its own row count, column count and icon positions. Return to a familiar setup and your icons go back to their own screens. Changing resolution or scaling keeps the same layout.
 
-On **Layouts**, click a screen in the preview and open **Grid** to adjust its rows and columns. Drag icons between displays in Windows. Choose **Update layout** to accept the arrangement on both screens. [Display setup guide](docs/USER-GUIDE.md#rotate-or-connect-a-display)
+In **Desktop overview**, choose **Edit grid** to start with the current orientation. Switch above the preview to edit the other one. Use **Enlarge grid** for more room. Drop an icon on an occupied cell to swap the two icons. Drag icons between displays in Windows. Choose **Update layout** to accept the arrangement on both screens. [Display setup guide](docs/USER-GUIDE.md#rotate-or-connect-a-display)
 
-![Desktop Guardian showing a landscape main display and a selected portrait display](docs/displays.png)
+![Editing the portrait grid](docs/grid-portrait.png)
 
 ## Make room for new shortcuts
 
@@ -65,10 +69,10 @@ Open **Settings → Settings profiles → Save current as…**. Save a setup for
 
 ## Windows integration
 
-- **System tray** · Left-click the shield to open the app. Right-click for a [short text menu](docs/USER-GUIDE.md#quick-actions). Open the app, update or restore your layout, change startup or exit.
+- **System tray** · Left-click the blue owl to open the app. Right-click for a [short text menu](docs/USER-GUIDE.md#quick-actions). Open the app, update or restore your layout, change startup or exit.
 - **Start at sign-in** · The installer sets up a quiet start in the system tray. Toggle it in the tray menu or **Settings**. Upgrades keep your choice.
 - **Desktop menu** · Right-click an empty area. On Windows 11, select **Show more options** to reach the classic menu.
-- **Settings → Appearance** follows Windows by default. Choose **Dark** for navy panels and light text, **Blue** for a blue header on a light background or **Light** for a neutral header. Your choice is saved with each settings profile.
+- **Settings → Appearance** follows Windows by default. Choose **Dark** for navy panels and light text, **Blue** for a pale blue background or **Light** for a neutral header. Your choice is saved with each settings profile.
 
 - **Local storage** · Layouts and preferences stay in your Windows user profile. The app keeps a local recovery database for the layout library, display profiles and undo history. Layout exports may include local paths. Settings exports include the selected picture and its metadata when you use a custom background.
 
@@ -81,7 +85,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.10.0-x64.msi'
+$msi = 'DesktopGuardian-2.11.0-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'

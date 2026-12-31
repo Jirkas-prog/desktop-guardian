@@ -27,7 +27,17 @@ pub enum IconFilter {
     Hidden,
 }
 
+pub struct GridBuffer {
+    draft: Draft,
+    undo: Vec<Draft>,
+    redo: Vec<Draft>,
+}
 pub struct Engine {
+    pub grid_expanded: bool,
+    pub editing_other: bool,
+    pub preview_other: bool,
+    pub drag: Option<(String, Cell)>,
+    alternate: Option<GridBuffer>,
     pub store: Store,
     pub grid: Grid,
     pub displays: Vec<Display>,
@@ -36,6 +46,9 @@ pub struct Engine {
     pub preview: bool,
     pub issue: Option<Text>,
     pub notice: Option<(Text, Instant)>,
+    pub template_move: Option<String>,
+    pub template_index: usize,
+    pub template_cell: Cell,
     pub draft: Draft,
     pub region: Region,
     pub anchor: Option<Cell>,
@@ -125,7 +138,15 @@ impl Engine {
             panel: 0,
             issue: None,
             notice: None,
+            template_move: None,
+            template_index: 0,
+            template_cell: (0, 0),
             draft: Draft::new(Layout::new(String::new(), Icons::new())),
+            grid_expanded: false,
+            editing_other: false,
+            preview_other: false,
+            drag: None,
+            alternate: None,
             region: Region::UpperRight,
             anchor: None,
             region_spec: GridSpec::default(),
@@ -217,6 +238,7 @@ impl Engine {
                 e.names.insert(id.clone(), label.into());
             }
             e.store.capture_cells(spec, cells);
+            e.store.ensure_pair(&e.displays).unwrap();
             e.store.active_mut().moved.insert("12-3".into());
             e.store.active_mut().origins.insert(
                 "12-3".into(),
@@ -303,6 +325,10 @@ impl Engine {
     }
 
     pub fn begin_draft(&mut self) {
+        self.grid_expanded = false;
+        self.editing_other = false;
+        self.alternate = None;
+        self.drag = None;
         if let Some(layout) = self.store.active() {
             self.draft = Draft::new(layout.panel(self.panel));
             if !self.live.is_empty() {
@@ -327,8 +353,144 @@ impl Engine {
         self.draft_undo.clear();
         self.draft_redo.clear();
     }
+    pub fn portrait(&self, index: usize) -> bool {
+        self.displays.get(index).is_some_and(|d| d.portrait)
+    }
+    pub fn choose_side(&mut self, portrait: bool) -> Result<(), Text> {
+        if self.editing_other == (self.portrait(self.panel) != portrait) {
+            return Ok(());
+        }
+        if self.alternate.is_none() {
+            let l = self
+                .store
+                .other_panel(self.panel, self.portrait(self.panel))?;
+            self.alternate = Some(GridBuffer {
+                draft: Draft::new(l),
+                undo: vec![],
+                redo: vec![],
+            });
+        }
+        let b = self.alternate.as_mut().unwrap();
+        std::mem::swap(&mut self.draft, &mut b.draft);
+        std::mem::swap(&mut self.draft_undo, &mut b.undo);
+        std::mem::swap(&mut self.draft_redo, &mut b.redo);
+        self.editing_other = !self.editing_other;
+        self.drag = None;
+        Ok(())
+    }
+    pub fn draft_history_available(&self) -> bool {
+        !self.draft_undo.is_empty()
+            || !self.draft_redo.is_empty()
+            || self
+                .alternate
+                .as_ref()
+                .is_some_and(|b| !b.undo.is_empty() || !b.redo.is_empty())
+    }
+    pub fn move_icon(&mut self, id: &str, dest: Cell) -> Result<(), Text> {
+        let mut next = self.draft.clone();
+        let from = *next.layout.icons.get(id).ok_or(Text::Missing)?;
+        if !next.spec().contains(dest) {
+            return Err(Text::Recheck);
+        }
+        if from == dest {
+            return Ok(());
+        }
+        let other = next
+            .layout
+            .icons
+            .iter()
+            .find_map(|(k, &cell)| (cell == dest).then(|| k.clone()));
+        if let Some(other) = other {
+            next.layout.icons.insert(other.clone(), from);
+            next.layout.accept_icon(&other);
+        }
+        next.layout.icons.insert(id.to_owned(), dest);
+        next.layout.accept_icon(id);
+        next.selected = dest;
+        self.record_draft(next);
+        Ok(())
+    }
+    pub fn draft_fits(&self) -> bool {
+        let Some(display) = self.displays.get(self.panel) else {
+            return false;
+        };
+        let fits = |draft: &Draft, other: bool| {
+            let mut g = display.grid;
+            if other {
+                std::mem::swap(&mut g.width, &mut g.height);
+            }
+            let spec = draft.spec();
+            spec.effective_size(g)
+                .is_ok_and(|size| spec.size <= self.store.spec().size || size == spec.size)
+        };
+        fits(&self.draft, self.editing_other)
+            && self
+                .alternate
+                .as_ref()
+                .is_none_or(|b| b.undo.is_empty() || fits(&b.draft, !self.editing_other))
+    }
+    pub fn save_drafts(&mut self) -> Result<(), Text> {
+        if !self.draft_fits() {
+            return Err(Text::TooDense);
+        }
+        let orientation = self.portrait(self.panel);
+        let was_other = self.editing_other;
+        self.choose_side(orientation)?;
+        let result = if self.draft_undo.is_empty() {
+            match &self.alternate {
+                Some(b) if !b.undo.is_empty() => {
+                    self.save_offline(self.panel, b.draft.layout.clone())
+                }
+                _ => Ok(()),
+            }
+        } else {
+            self.manual(Action::Apply)
+        };
+        if result.is_err() && was_other {
+            self.choose_side(!orientation)?;
+        }
+        result
+    }
+    fn save_offline(&mut self, index: usize, side: Layout) -> Result<(), Text> {
+        let mut layout = self.store.active().ok_or(Text::NoProfile)?.clone();
+        if side.name != layout.name || side.stamp != layout.stamp {
+            return Err(Text::Recheck);
+        }
+        let saved = crate::pairs::Side::from_panel(&side, !self.portrait(index));
+        if !saved.valid() {
+            return Err(Text::Recheck);
+        }
+        layout.other.insert(index, saved);
+        let mut next = self.store.clone();
+        next.checkpoint(&self.store);
+        next.capture_edit(layout);
+        self.commit(next)?;
+        self.say(Text::PlanSave);
+        Ok(())
+    }
+    pub fn save_region(&mut self) -> Result<(), Text> {
+        if !self.preview_other {
+            return self.manual(Action::Region);
+        }
+        let mut layout = self.store.other_panel(0, self.portrait(0))?;
+        let mut spec = layout.grid.ok_or(Text::NoProfile)?;
+        if spec != self.region_spec {
+            return Err(Text::Recheck);
+        }
+        spec.region = Some(self.region);
+        layout.grid = Some(spec);
+        self.save_offline(0, layout)
+    }
     pub fn begin_region(&mut self) {
-        self.region_spec = self.store.spec();
+        self.region_spec = if self.preview_other {
+            self.store
+                .other_panel(0, self.portrait(0))
+                .ok()
+                .and_then(|l| l.grid)
+                .unwrap_or_else(|| self.store.spec())
+        } else {
+            self.store.spec()
+        };
         self.region = self.region_spec.destination(self.store.corner);
         self.anchor = None;
     }
@@ -352,13 +514,16 @@ impl Engine {
             }
             next.layout.grid = Some(s);
         }
+        self.record_draft(next);
+        Ok(())
+    }
+    fn record_draft(&mut self, next: Draft) {
         self.draft_undo
             .push(std::mem::replace(&mut self.draft, next));
         if self.draft_undo.len() > 50 {
             self.draft_undo.remove(0);
         }
         self.draft_redo.clear();
-        Ok(())
     }
     pub fn draft_history(&mut self, back: bool) -> Result<(), Text> {
         let (from, to) = if back {
@@ -601,6 +766,10 @@ impl Engine {
         let old_settings = self.store.settings(self.startup);
         let mut config = None;
         let navigating = matches!(action, Action::Undo | Action::Redo);
+        let recaptured = matches!(
+            action,
+            Action::Capture | Action::Create(_) | Action::Import(_)
+        );
         let msg = match action {
             Action::Capture | Action::Create(_) => {
                 let visible = visible_icons(live, &layout.hidden);
@@ -608,6 +777,7 @@ impl Engine {
                 if let Action::Create(name) = action {
                     next.add_cells(name, spec, p.cells)?;
                     next.active_mut().extra = layout.extra.clone();
+                    next.active_mut().other = layout.other.clone();
                     next.active_mut().hidden = layout.hidden.clone();
                     Text::NewOk
                 } else {
@@ -684,6 +854,17 @@ impl Engine {
                 }
                 let mut changed = layout.clone();
                 changed.replace_panel(self.panel, &self.draft.layout)?;
+                if let Some(b) = &self.alternate {
+                    changed.other.insert(
+                        self.panel,
+                        crate::pairs::Side::from_panel(&b.draft.layout, !self.portrait(self.panel)),
+                    );
+                }
+                for id in self.draft.layout.icons.keys() {
+                    if layout.state(id) != 0 && self.draft.layout.state(id) == 0 {
+                        changed.accept_icon(id);
+                    }
+                }
                 if changed.effective_size(&self.displays)? < target.size && target.size > spec.size
                 {
                     return Err(Text::TooDense);
@@ -712,14 +893,15 @@ impl Engine {
                     Text::Redone
                 }
             }
-            Action::Import(input) => {
-                let grid = input.grid.ok_or(Text::ImportError)?;
+            Action::Import(mut input) => {
                 if input.extra.len() + 1 != self.displays.len() {
                     return Err(Text::DisplayMismatch);
                 }
                 if !input.valid() {
                     return Err(Text::ImportError);
                 }
+                input.align_import(&self.displays)?;
+                let grid = input.grid.ok_or(Text::ImportError)?;
                 if !input
                     .icons
                     .keys()
@@ -747,6 +929,7 @@ impl Engine {
                 }
                 next.add_cells(&candidate, grid, input.icons)?;
                 next.active_mut().extra = input.extra;
+                next.active_mut().other = input.other;
                 next.active_mut().hidden = input.hidden;
                 next.active_mut().pending = input.pending;
                 next.active_mut().moved = input.moved;
@@ -781,6 +964,10 @@ impl Engine {
             next.corner = s.corner;
             next.waves = s.waves;
             next.apply_styles(s);
+        }
+        next.ensure_pair(&self.displays)?;
+        if recaptured {
+            next.active_mut().sync_sides();
         }
         let target = next.active().ok_or(Text::NoProfile)?;
         let visible = visible_icons(live, &target.hidden);
@@ -1151,6 +1338,9 @@ impl Engine {
             return Err(Text::AutoArrange);
         }
         let changed_display = d.displays != self.displays || d.list != self.list;
+        if changed_display && self.store.setup == Display::setup(&d.displays) {
+            self.store.ensure_pair(&d.displays)?;
+        }
         self.update_names(&d);
         self.list = d.list;
         let mut refresh = false;
@@ -1189,6 +1379,7 @@ impl Engine {
             let notify = !self.store.setup.is_empty();
             self.commit(next)?;
             self.panel = 0;
+            self.preview_other = false;
             self.palette = self.store.palette(0);
             self.wallpaper.display_changed();
             self.icon_page = 0;

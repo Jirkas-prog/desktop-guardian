@@ -4,7 +4,7 @@
 
 ## Quick menu and sign-in
 
-Left-click the shield to restore the window. Right-click to open the native text menu. The desktop command `/quick` opens a separate modeless tool window in `src/quick.rs`. Its UI thread receives a snapshot of the profile, language and theme. It hides the window before posting an action back to the main thread, which owns the desktop COM objects. Native dropdowns in the main window can run a nested message loop. The main thread defers commands received inside that loop until it can safely handle them.
+Left-click the blue owl to restore the window. Right-click to open the native text menu. The desktop command `/quick` opens a separate modeless tool window in `src/quick.rs`. Its UI thread receives a snapshot of the profile, language and theme. It hides the window before posting an action back to the main thread, which owns the desktop COM objects. Native dropdowns in the main window can run a nested message loop. The main thread defers commands received inside that loop until it can safely handle them.
 
 On a fresh install or upgrade with startup enabled, the installer registers the quoted executable path with `/tray` in the current user's Run key. The startup switch checks the command against the running executable. If the taskbar is unavailable, the application retries registration every two seconds and listens for Explorer's `TaskbarCreated` notification.
 
@@ -79,6 +79,14 @@ The primary monitor comes first. Sort the remaining monitors by a local fingerpr
 
 Each screen reserves 80 column indices, the maximum supported grid width. Convert a stored cell with the helpers in `src/displays.rs` before drawing or editing a local grid. Each move origin includes its original screen. Single-display exports retain format 1. Format 2 adds the other grids and omits monitor identifiers.
 
+## Paired monitor layouts
+
+Each monitor has one live grid and an optional opposite orientation in `Layout.other`. The latter stores monitor-local cells. The active grid still uses the original bands. When loading older data, look up the same profile name on the rotated setup before creating a transposed starting grid. Offline templates retain both aspect ratios. An exported layout carries both grids without physical device identifiers.
+
+Use the orientation-independent display sequence to find the last active configuration when reconnecting. On rotation, swap just the affected panels. Keep existing cells fixed while placing new items. Windows still shares a single icon size across the active panels. If a smaller work area cannot fit the requested spacing, check capacity before applying changes.
+
+Use `editor_area` for both rendering and hit testing. Keep grid drafts and their undo stacks separate until the user saves. Saving only an inactive grid writes the profile without repositioning the desktop. Cache Windows icons only for local, present entries and release them when the main window hides.
+
 ## Layout invariants
 
 - Each visible icon has one distinct cell. An idle desktop keeps the same cells across resolution changes. Incoming items claim free cells after existing icons have been placed, even if Explorer displaced the existing icons first.
@@ -110,9 +118,9 @@ Each screen reserves 80 column indices, the maximum supported grid width. Conver
 
 Add one row to the message table in `src/i18n.rs` with both language variants. Use its key in the interface and menus. Check both languages in the preview and keep all documentation in English. Use sample data for screenshots so no real desktop paths appear in the repository.
 
-## Rebuild the shield icon
+## Rebuild the owl icon
 
-The application, tray, Start shortcut and MSI use [the Windows icon](../build/app.ico). The README shows [the 256-pixel frame](guardian.png). The top bar uses the same embedded resource. The vector paths and pixel alignment rules live in `build/icon.ps1`. Rebuild the ICO from the repository root on Windows with PowerShell.
+The application, tray, Start shortcut and MSI use [the Windows icon](../build/app.ico). The README shows [the 512-pixel preview](guardian.png). The top bar uses the same embedded resource. The vector paths and pixel alignment rules live in `build/icon.ps1`. Rebuild the ICO from the repository root on Windows with PowerShell.
 
 ```powershell
 .\build\icon.ps1 -Preview "$PWD\docs\guardian.png"

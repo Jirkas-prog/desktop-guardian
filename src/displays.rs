@@ -107,6 +107,7 @@ impl Layout {
         let mut panel = self.clone();
         panel.grid = self.spec_at(index);
         panel.extra.clear();
+        panel.other.clear();
         for map in [&mut panel.icons, &mut panel.hidden] {
             map.retain(|_, p| {
                 let keep = monitor(*p) == index;
@@ -204,11 +205,12 @@ pub fn valid_memory(
 }
 
 impl Store {
-    pub fn select_setup(
+    pub(crate) fn select_memory(
         &mut self,
         displays: &[Display],
         legacy: &str,
         live: &Icons,
+        paired: Option<Profiles>,
     ) -> Result<bool, Text> {
         let primary = *displays.first().ok_or(Text::DesktopError)?;
         let key = Display::setup(displays);
@@ -245,11 +247,14 @@ impl Store {
             self.history = saved.history;
             self.undo = saved.undo;
             self.redo = saved.redo;
-            saved.profiles
+            paired.unwrap_or(saved.profiles)
+        } else if let Some(paired) = paired {
+            paired
         } else {
             // Start a new configuration from the actual desktop. Preserve
             // hidden icons and do not inherit undo steps from another setup.
             let mut profile = previous.unwrap_or_else(|| Layout::new(String::new(), Icons::new()));
+            profile.other.clear();
             let visible: Icons = live
                 .iter()
                 .filter(|(k, _)| !profile.hidden.contains_key(*k))
@@ -326,6 +331,11 @@ impl Store {
                     && profile.icons.get(id) != Some(&o.cell)
             });
             profile.stamp = crate::model::now();
+            for (index, d) in displays.iter().enumerate() {
+                let side =
+                    crate::pairs::Side::from_panel(&profile.panel(index), d.portrait).flipped();
+                profile.other.insert(index, side);
+            }
             if !profile.valid() {
                 return Err(Text::NoProfile);
             }
@@ -399,7 +409,12 @@ mod tests {
         assert!(s.active().unwrap().valid());
         assert!(s.active().unwrap().effective_size(&tall).is_ok());
         s.select_setup(&wide, "", &live).unwrap();
-        assert_eq!(s.active(), Some(&original));
+        // The previously unused portrait side now remembers a denser screen mode.
+        assert_eq!(s.active().unwrap().panel(0), original.panel(0));
+        assert!(s.active().unwrap().other[&0]
+            .spec
+            .effective_size(tall[0].grid)
+            .is_ok());
     }
 
     #[test]
@@ -420,7 +435,10 @@ mod tests {
         assert_eq!(store.active().unwrap().hidden, before.hidden);
         assert!(store.active().unwrap().valid());
         store.select_setup(&[single], "", &live).unwrap();
-        assert_eq!(store.active(), Some(&before));
+        let mut migrated = store.active().unwrap().clone();
+        let other = migrated.other.remove(&0).unwrap();
+        assert!(other.portrait && other.valid());
+        assert_eq!(migrated, before);
         assert_eq!(store.undo.len(), 1);
         assert_eq!(store.history.len(), 1);
         store.navigate(true, store.settings(false)).unwrap();
