@@ -71,7 +71,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         WM_CTLCOLOREDIT if lp != 0 && matches!(GetDlgCtrlID(lp as HWND) as u32, SEARCH | EDIT) => {
             return edit_brush(wp as _)
         }
-        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE => {
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE if web::fallback_active() => {
             if msg != WM_LBUTTONDOWN && GetCapture() != hwnd {
                 return DefWindowProcW(hwnd, msg, wp, lp);
             }
@@ -940,8 +940,9 @@ impl Window {
                 }
                 continue;
             }
-            if finder::shortcut(&m)
-                || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize)
+            if web::fallback_active()
+                && (finder::shortcut(&m)
+                    || (m.message == ACTION && m.hwnd == hwnd && m.wParam == FIND as usize))
             {
                 finder = finder::Finder::open(
                     hwnd,
@@ -1026,7 +1027,7 @@ impl Window {
                 if id == MINIMAL {
                     self.app.minimal(!self.app.guard_only);
                     ShowWindow(hwnd, SW_HIDE);
-                    dashboard::release();
+                    dashboard::release(hwnd);
                     release_grid_icons();
                     self.refresh(false);
                     continue;
@@ -1036,7 +1037,7 @@ impl Window {
                 }
                 if id == HIDE {
                     ShowWindow(hwnd, SW_HIDE);
-                    dashboard::release();
+                    dashboard::release(hwnd);
                     release_grid_icons();
                     continue;
                 }
@@ -1202,7 +1203,7 @@ impl Window {
             tray(hwnd, NIM_DELETE, "");
             self.app.release(uninstall);
         }
-        dashboard::release();
+        dashboard::release(hwnd);
         DestroyWindow(hwnd);
     }
 }
@@ -1330,5 +1331,51 @@ pub unsafe fn run(dir: PathBuf, arg: &str) {
     if !preview {
         ReleaseMutex(single);
         CloseHandle(single);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_surface_does_not_stack_native_controls() {
+    unsafe {
+        // A hidden top-level window still keeps WS_VISIBLE on its children.
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("Surface test"),
+            WS_POPUP,
+            0,
+            0,
+            1050,
+            760,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!hwnd.is_null());
+        check_fallback_cycle(hwnd);
+        DestroyWindow(hwnd);
+    }
+}
+
+#[cfg(test)]
+pub(crate) unsafe fn check_fallback_cycle(hwnd: HWND) {
+    let search = || GetDlgItem(hwnd, FIND as i32);
+
+    let e = Engine::new(Default::default(), Store::default(), true);
+    // An old reflow must not create controls while the dashboard is closed.
+    refresh(hwnd, &e, Page::Icons, 96);
+    assert!(search().is_null(), "stale reflow created a native overlay");
+    for page in [Page::Icons, Page::NewTemplate] {
+        web::use_native();
+        refresh(hwnd, &e, page, 96);
+        assert!(!search().is_null());
+        let field = if page == Page::Icons { SEARCH } else { EDIT };
+        assert!(!GetDlgItem(hwnd, field as i32).is_null());
+        dashboard::release(hwnd);
+        refresh(hwnd, &e, page, 96);
+        assert!(search().is_null());
+        assert!(GetDlgItem(hwnd, field as i32).is_null());
     }
 }

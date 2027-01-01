@@ -2786,21 +2786,52 @@ pub unsafe fn refresh_quick(hwnd: HWND, data: crate::quick::Snapshot, scale: i32
     );
 }
 
+fn native_buttons() -> impl Iterator<Item = u32> {
+    (HOME..EDIT)
+        .chain([UPDATE])
+        .chain(GRID..=PLAN_APPLY)
+        .chain(122..=132)
+        .chain([FIND])
+}
+
+// Hiding a parent preserves its child windows and their WS_VISIBLE bits.
+// Retire only controls owned by the fallback before the next WebView opens.
+pub unsafe fn discard_native(hwnd: HWND) {
+    if FRAME.take().is_none() {
+        return;
+    }
+    let tips = RemovePropW(hwnd, w!("RailTips")) as HWND;
+    if !tips.is_null() {
+        DestroyWindow(tips);
+    }
+    for id in native_buttons() {
+        let ctl = GetDlgItem(hwnd, id as i32);
+        if !ctl.is_null() {
+            DestroyWindow(ctl);
+        }
+    }
+    for id in [SEARCH, EDIT] {
+        let field = GetDlgItem(hwnd, id as i32);
+        if !field.is_null() {
+            let font = SendMessageW(field, WM_GETFONT, 0, 0);
+            DestroyWindow(field);
+            if font != 0 {
+                DeleteObject(font as _);
+            }
+        }
+    }
+}
+
 pub unsafe fn refresh(hwnd: HWND, e: &Engine, page: Page, dpi: i32) {
+    // Closed, including a queued display or resize event, is not fallback.
+    if !crate::web::fallback_active() {
+        return;
+    }
     let viewport = crate::viewport::Viewport::read(hwnd, dpi);
     let dpi = viewport.scale;
     let mut frame = Frame::compose(e, page, dpi);
     frame.arrange(e, page, viewport);
-    present(
-        hwnd,
-        frame,
-        e.store.language.get(Title),
-        (HOME..EDIT)
-            .chain([UPDATE])
-            .chain(GRID..=PLAN_APPLY)
-            .chain(122..=132)
-            .chain([FIND]),
-    );
+    present(hwnd, frame, e.store.language.get(Title), native_buttons());
     let mut search = GetDlgItem(hwnd, SEARCH as i32);
     if page == Page::Icons {
         let [x, y, w, h] = viewport.control([160, 161, 257, 23]).map(|n| px(n, dpi));

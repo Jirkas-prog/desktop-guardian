@@ -202,8 +202,9 @@ pub(super) unsafe fn show(hwnd: HWND, e: &Engine, page: Page) -> bool {
     }
     true
 }
-pub(super) fn release() {
+pub(super) unsafe fn release(hwnd: HWND) {
     web::close();
+    discard_native(hwnd);
     badge::clear();
 }
 fn point(s: &str, spec: GridSpec) -> Option<Cell> {

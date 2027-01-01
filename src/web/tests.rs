@@ -95,6 +95,7 @@ pub(crate) fn check(document: String, cases: Vec<serde_json::Value>) {
             None,
         )
         .unwrap();
+        crate::window::check_fallback_cycle(hwnd.0);
         open(hwnd.0, &dir, doc.clone(), receive);
         close();
         assert!(!active());
@@ -112,6 +113,11 @@ pub(crate) fn check(document: String, cases: Vec<serde_json::Value>) {
             .unwrap();
             open(hwnd.0, &dir, doc.clone(), receive);
             pump(ready);
+            assert!(windows_sys::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                hwnd.0,
+                crate::view::FIND as i32
+            )
+            .is_null());
             for (i, s) in cases.iter().enumerate() {
                 REPLIES.with_borrow_mut(|v| v.clear());
                 send(s.to_string());
