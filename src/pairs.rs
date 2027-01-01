@@ -167,8 +167,9 @@ impl Store {
         live: &Icons,
     ) -> Result<bool, Text> {
         let key = Display::setup(displays);
+        let repaired = self.upgrade_primary()?;
         if self.setup == key && self.active().is_some() {
-            return Ok(false);
+            return Ok(repaired);
         }
         let old = self.setup.clone();
         let group = family(&key);
@@ -193,6 +194,11 @@ impl Store {
         } else {
             None
         };
+        let paired = if family(&old) != group {
+            self.dock_profiles(displays, paired, saved)?
+        } else {
+            paired
+        };
         let changed = self.select_memory(displays, legacy, live, paired)?;
         self.ensure_pair(displays)?;
         if !old.is_empty() && self.saved_setups.contains_key(&old) {
@@ -203,7 +209,12 @@ impl Store {
     }
 }
 impl Layout {
-    fn rotate_panel(&mut self, i: usize, d: &Display, prior: Option<&Layout>) -> Result<(), Text> {
+    pub(crate) fn rotate_panel(
+        &mut self,
+        i: usize,
+        d: &Display,
+        prior: Option<&Layout>,
+    ) -> Result<(), Text> {
         let current = self.panel(i);
         let outgoing = Side::from_panel(&current, !d.portrait);
         let mut incoming = self

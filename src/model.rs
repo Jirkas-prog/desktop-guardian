@@ -239,6 +239,9 @@ pub struct Profiles {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Store {
+    // Legacy configurations could contain a stale copy of the primary.
+    #[serde(default)]
+    pub linked_primary: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_view: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -271,6 +274,7 @@ pub struct Store {
 impl Default for Store {
     fn default() -> Self {
         Self {
+            linked_primary: true,
             templates: vec![],
             last_view: Default::default(),
             setup: String::new(),

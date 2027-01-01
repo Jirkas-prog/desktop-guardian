@@ -980,10 +980,9 @@ impl Window {
                         interval = next;
                         SetTimer(hwnd, 1, interval, None);
                     }
-                    if !self
-                        .app
-                        .poll_scheduled(interval == 220 && IsWindowVisible(hwnd) == 0)
-                    {
+                    if !self.app.poll_scheduled(
+                        (interval >= 220 || self.app.has_hidden()) && IsWindowVisible(hwnd) == 0,
+                    ) {
                         continue;
                     }
                 }

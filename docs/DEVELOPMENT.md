@@ -14,7 +14,7 @@ On a fresh install or upgrade with startup enabled, the installer registers the 
 
 ## Background monitoring
 
-The tray window skips frame construction while hidden. Sampling stays at 55 ms over the desktop, during a drag or while hidden icons require selection protection. Away from the desktop the window can wake every 220 ms for the Explorer item count. When the tray state is stable, the full scan interval rises from 1.8 to 8 seconds. Item-count changes, a display notification or a completed drag can bring the next scan forward.
+The tray window skips frame construction while hidden. Dragging and hidden-icon selection protection keep their 55 ms response interval. After 15 seconds without input, a stationary pointer over the desktop uses a 220 ms interval instead of 55 ms. Away from the desktop the Explorer item count probe slows from 220 ms to once per second. A stable background session scans the full layout every 15 seconds instead of every 1.8 seconds. Item-count changes, a display notification or a completed drag can bring the next scan forward.
 
 ## Toolchain
 
@@ -80,6 +80,8 @@ The tests in `src/waves/tests.rs` use a simulated Windows wallpaper service. The
 The read-only `--probe` command reports each work area in Explorer client coordinates and counts proposed moves. Use `--preview-displays` for a sample landscape and portrait pair. Run `build/smoke.ps1 -Executable <path> -Displays` to check the selector, grid edits, wallpaper controls, undo and both languages without moving desktop icons.
 
 The primary monitor comes first. Sort the remaining monitors by a local fingerprint of the device interface. The setup key includes those fingerprints and orientations. Exclude pixel dimensions, DPI, taskbar size and desktop offsets. Wait for Explorer to stabilize before switching profiles. Keep the active group in the original relative slot and park inactive groups with their own history, undo and redo stacks.
+
+On a topology change, `src/docking.rs` composes the active primary with saved secondary panels by device identity. Rebase move origins, retain the two orientations and return detached items to free cells. Only first-time setup or an explicit capture should learn positions from Explorer. The `linked_primary` field marks completion of the one-time upgrade for old docked profiles. Use `--probe` to check the proposed move count and the primary pending and moved counts before applying any changes.
 
 Each screen reserves 80 column indices, the maximum supported grid width. Convert a stored cell with the helpers in `src/displays.rs` before drawing or editing a local grid. Each move origin includes its original screen. Single-display exports retain format 1. Format 2 adds the other grids and omits monitor identifiers.
 

@@ -1,3 +1,17 @@
+fn probe_ms(desktop: bool, idle_ms: u32) -> u32 {
+    match (desktop, idle_ms >= 15000) {
+        (true, false) => 55,
+        (false, true) => 1000,
+        _ => 220,
+    }
+}
+#[test]
+fn idle_backoff_keeps_the_desktop_responsive() {
+    assert_eq!(probe_ms(true, 0), 55);
+    assert_eq!(probe_ms(false, 0), 220);
+    assert_eq!(probe_ms(true, 15000), 220);
+    assert_eq!(probe_ms(false, 15000), 1000);
+}
 use crate::{
     desktop::{dragging, Desktop, Grid},
     displays::{local, monitor, Display},
@@ -296,6 +310,8 @@ impl Engine {
         self.store
             .select_setup(&self.displays, "", &self.live)
             .unwrap();
+        // Populate the demo's secondary monitor by explicitly capturing its sample positions.
+        self.manual(Action::Capture).unwrap();
         self.store.active_mut().stamp = "2026-12-30  10:15:00".into();
         self.panel = 1;
         self.begin_draft();
@@ -1228,8 +1244,7 @@ impl Engine {
         dragging()
     }
 
-    // Retain fast drag sampling on the desktop and immediate Ctrl+A protection.
-    // Elsewhere, align the wakeup with the cheap Explorer item-count probe.
+    // Slow down idle probes only when there is no drag or hidden-icon guard.
     pub fn tick_ms(&self) -> u32 {
         if self.preview {
             return 500;
@@ -1238,13 +1253,24 @@ impl Engine {
             return 55;
         }
         let mut pt = POINT { x: 0, y: 0 };
-        if !self.list.is_null()
-            && unsafe { GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == self.list }
-        {
-            55
-        } else {
-            220
-        }
+        let desktop = !self.list.is_null()
+            && unsafe { GetCursorPos(&mut pt) != 0 && WindowFromPoint(pt) == self.list };
+        use windows_sys::Win32::{
+            System::SystemInformation::GetTickCount,
+            UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
+        };
+        let mut last = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        let idle = unsafe {
+            if GetLastInputInfo(&mut last) != 0 {
+                GetTickCount().wrapping_sub(last.dwTime)
+            } else {
+                0
+            }
+        };
+        probe_ms(desktop, idle)
     }
 
     pub fn poll(&mut self) -> bool {
@@ -1317,7 +1343,7 @@ impl Engine {
             && self.last_change.is_none()
             && self.attempts == 0
             && self.issue.is_none();
-        self.next_poll = Instant::now() + Duration::from_millis(if quiet { 8000 } else { 1800 });
+        self.next_poll = Instant::now() + Duration::from_millis(if quiet { 15000 } else { 1800 });
         let old = self.issue;
         match self.check() {
             Ok(changed) => {
@@ -1373,7 +1399,10 @@ impl Engine {
         }
         // Explorer can report transient screen configurations while docking.
         // Wait for stable geometry and icon positions before switching libraries.
-        if self.store.active().is_none() || self.store.setup != Display::setup(&d.displays) {
+        if !self.store.linked_primary
+            || self.store.active().is_none()
+            || self.store.setup != Display::setup(&d.displays)
+        {
             let mut next = self.store.clone();
             next.select_setup(&d.displays, &d.key, &d.icons)?;
             let notify = !self.store.setup.is_empty();

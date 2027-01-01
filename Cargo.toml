@@ -1,6 +1,6 @@
 [package]
 name = "desktop-guardian"
-version = "2.12.1"
+version = "2.12.3"
 edition = "2021"
 publish = false
 build = "build/resources.rs"

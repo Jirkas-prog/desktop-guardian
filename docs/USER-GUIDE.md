@@ -34,16 +34,16 @@ The first launch uses Czech. Select **Settings** at the bottom of the sidebar an
 A monitor card shows landscape on the left and portrait on the right. The dot marks the current orientation. Rotating one monitor selects its other grid and keeps the remaining displays in place. When upgrading, Desktop Guardian looks for an existing arrangement under the same profile name. If it finds none, it prepares the second grid from the first one. Changing the resolution, scaling or position of a monitor keeps the same arrangement. Windows treats a duplicated desktop as one workspace.
 
 1. Select **Update layout** on the laptop to accept its current arrangement.
-2. Connect the other display and choose **Extend** in Windows, or rotate a display. Wait for Explorer to finish rearranging the desktop. When you first connect a new set of screens, Desktop Guardian uses the positions it sees. The previous setup stays in the library.
+2. Connect the other display and choose **Extend** in Windows, or rotate a display. Wait for Explorer to finish rearranging the desktop. Connecting a display keeps the primary monitor’s grid, new icon zone and positions. A new secondary display starts empty. A returning one restores the icons assigned to it.
 3. In **Desktop overview**, click either preview or select **Edit grid** for the current orientation. **1** is the primary screen. Each preview shows its own grid dimensions and icon count.
 4. Drag icons between screens on the Windows desktop. Choose **Update layout** to mark the icons on both screens as sorted. This records the current orientation of each screen. The other orientation keeps its saved coordinates. New items take free cells. Use **New profile** to keep an alternative arrangement for this setup.
-5. Disconnect and reconnect the second display. The app restores the active profile for each setup. History, Undo and Redo follow that setup, including after a restart.
+5. Disconnect and reconnect the second display. Edits on the primary travel with it. When a screen is disconnected, its shortcuts use available cells on the remaining desktop. When it returns, those shortcuts go back to that screen. History, Undo and Redo follow that setup, including after a restart.
 
 ![Two screens with a separate grid on the portrait display](displays.png)
 
 In **Icons**, M1 and M2 identify the screen before the column and row. Windows uses one icon size across the desktop. The new icon zone uses the primary display. [Color waves](#give-each-display-its-own-background) work separately on each display. If the primary grid fills up, the next icon can use a free cell on the other display.
 
-When upgrading with a second display connected, Desktop Guardian keeps the previous single-screen profiles, history and undo steps for the primary display on its own. It creates a separate profile for the connected pair.
+When upgrading with a second display connected, Desktop Guardian uses the matching single-screen layout to repair the primary once. The previous extended layout remains in History if the repair changed it. Windows shows each shortcut on one screen at a time.
 
 ## Choose your grid
 

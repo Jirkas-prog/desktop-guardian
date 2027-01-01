@@ -2,6 +2,7 @@
 mod badge;
 mod desktop;
 mod displays;
+mod docking;
 mod engine;
 mod grid;
 mod grid_icons;
@@ -61,6 +62,11 @@ fn run() {
             .expect("Cannot map desktop");
         let s = store.spec();
         let l = store.active().unwrap();
+        println!(
+            "Primary: {} pending, {} moved",
+            l.panel(0).pending.len(),
+            l.panel(0).moved.len()
+        );
         let mut visible = d.icons.clone();
         visible.retain(|id, _| !l.hidden.contains_key(id));
         let mut p = l

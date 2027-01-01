@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.12.1"
+  <Package Name="Desktop Guardian" Manufacturer="Jirkas-prog" Version="2.12.3"
            UpgradeCode="D4E57C17-409F-47D0-BF2E-FDFAB596DB65" Scope="perUser"
            Language="1033" Codepage="1250" InstallerVersion="500">
     <MajorUpgrade IgnoreLanguage="yes" DowngradeErrorMessage="A newer version of Desktop Guardian is already installed." />

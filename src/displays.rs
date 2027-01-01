@@ -1,4 +1,4 @@
-//! A display setup has its own profiles, active selection and undo timeline.
+//! Each setup keeps its own history. Docking carries the primary layout forward.
 //! Monitor IDs stay in the local library. Layout exports use monitor numbers.
 use crate::{
     desktop::Grid,
@@ -500,9 +500,14 @@ mod tests {
         let solo = s.active().unwrap().clone();
         live.insert("beta".into(), (-971, -95));
         s.select_setup(&dual, "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0).icons, solo.icons);
+        // Only a deliberate drag may transfer a known item to a new screen.
         let mut l = s.active().unwrap().clone();
+        let drop = l.plan(&dual, &live, Mode::Drag, false).unwrap();
+        l.reconcile(drop.cells, true);
         assert_eq!(monitor(l.icons["beta"]), 1);
         assert_eq!(local(l.icons["beta"]), local(l.icons["alpha"]));
+        l.accept_icon("beta");
         assert!(l.valid());
         let mut positions = pixels(&l, &dual);
         positions.insert("alpha".into(), (-1, 37));
@@ -563,6 +568,122 @@ mod tests {
         assert_eq!(layout.surfaces(&setup[..1]), Err(Text::DisplayMismatch));
         layout.icons.insert("bad".into(), on(2, (0, 0)));
         assert!(!layout.valid());
+    }
+
+    #[test]
+    fn upgrading_while_docked_repairs_stale_primary_once_and_keeps_history() {
+        let single = screen(1, 0, 0, false);
+        let dual = [screen(1, 1920, 0, false), screen(2, 0, 0, false)];
+        let mut s = Store::default();
+        let live: Icons = (0..48)
+            .map(|i| {
+                (
+                    format!("item-{i}"),
+                    ((i % 16) * 100 + 4, (i / 16) * 100 + 2),
+                )
+            })
+            .collect();
+        s.select_setup(&[single], "", &live).unwrap();
+        s.active_mut().grid.as_mut().unwrap().region = Some(Region::Center);
+        let expected = s.active().unwrap().clone();
+        s.select_setup(&dual, "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0), expected.panel(0));
+        let bad = s.active_mut();
+        for i in 0..10 {
+            let id = format!("item-{i}");
+            bad.icons.insert(id.clone(), (7 + i % 3, 4 + i / 3));
+            bad.pending.insert(id);
+        }
+        bad.icons.insert("obsolete".into(), (18, 9));
+        bad.icons.insert("external-only".into(), on(1, (4, 4)));
+        bad.sync_sides();
+        assert!(bad.valid());
+        let stale = bad.clone();
+        let mut json = serde_json::to_value(s).unwrap();
+        json.as_object_mut().unwrap().remove("linked_primary");
+        let mut s: Store = serde_json::from_value(json).unwrap();
+        let displaced = pixels(&stale, &dual);
+        assert!(s.select_setup(&dual, "", &displaced).unwrap());
+        let l = s.active().unwrap();
+        assert_eq!(l.panel(0), expected.panel(0));
+        assert_eq!(l.other[&0], expected.other[&0]);
+        assert_eq!(l.panel(1).icons, stale.panel(1).icons);
+        assert_eq!(s.history[0].1, stale);
+        let p = l
+            .plan(&dual, &pixels(l, &dual), Mode::Restore, true)
+            .unwrap();
+        assert!(p.moves.is_empty());
+        s.active_mut().icons.insert("item-1".into(), (17, 5));
+        let mut restarted: Store =
+            serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+        assert!(!restarted.select_setup(&dual, "", &live).unwrap());
+        assert_eq!(restarted.active().unwrap().icons["item-1"], (17, 5));
+    }
+
+    #[test]
+    fn primary_edits_follow_docking_both_ways_even_with_a_new_arrival() {
+        let one = screen(1, 0, 0, false);
+        let dual = [one, screen(2, 1920, 0, false)];
+        let mut s = Store::default();
+        let mut live = desk();
+        s.select_setup(&[one], "", &live).unwrap();
+        s.select_setup(&dual, "", &live).unwrap();
+        s.active_mut().icons.insert("alpha".into(), (11, 3));
+        s.active_mut().grid.as_mut().unwrap().adjust(1, -1);
+        s.active_mut()
+            .other
+            .get_mut(&0)
+            .unwrap()
+            .cells
+            .insert("alpha".into(), (2, 11));
+        s.active_mut().extra[0].adjust(0, -2);
+        let stored = s.active().unwrap().clone();
+        s.select_setup(&[one], "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0), stored.panel(0));
+        assert_eq!(s.active().unwrap().other[&0], stored.other[&0]);
+        s.active_mut().icons.insert("alpha".into(), (18, 1));
+        s.active_mut().edit_visibility("beta").unwrap();
+        let expected = s.active().unwrap().panel(0);
+        live.remove("beta");
+        live.insert("alpha".into(), (2010, 6));
+        live.insert("new".into(), (4, 2));
+        s.select_setup(&dual, "", &live).unwrap();
+        let l = s.active().unwrap();
+        assert_eq!(l.panel(0), expected);
+        assert_eq!(l.extra, stored.extra);
+        let p = l.plan(&dual, &live, Mode::Restore, true).unwrap();
+        s.active_mut().reconcile(p.cells, false);
+        assert_eq!(s.active().unwrap().icons["alpha"], (18, 1));
+        assert_eq!(
+            s.active().unwrap().pending.iter().collect::<Vec<_>>(),
+            ["new"]
+        );
+        assert!(s.active().unwrap().hidden.contains_key("beta"));
+    }
+
+    #[test]
+    fn monitor_identity_survives_reindexing_and_rotation_while_docking() {
+        let wide = screen(1, 0, 0, false);
+        let right = screen(3, 1920, 0, false);
+        let dual = [wide, right];
+        let triple = [wide, screen(2, -1920, 0, false), right];
+        let mut live = desk();
+        live.insert("other".into(), (2024, 202));
+        let mut s = Store::default();
+        s.select_setup(&dual, "", &live).unwrap();
+        let layout = s.active().unwrap().clone();
+        s.select_setup(&triple, "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0), layout.panel(0));
+        assert_eq!(s.active().unwrap().panel(2), layout.panel(1));
+        assert!(s.active().unwrap().panel(1).icons.is_empty());
+        s.active_mut().icons.insert("other".into(), on(2, (3, 4)));
+        let tall = [screen(1, 0, 0, true), right];
+        s.select_setup(&tall, "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0).icons, layout.other[&0].cells);
+        assert_eq!(s.active().unwrap().icons["other"], on(1, (3, 4)));
+        s.select_setup(&dual, "", &live).unwrap();
+        assert_eq!(s.active().unwrap().panel(0).icons, layout.panel(0).icons);
+        assert_eq!(s.active().unwrap().icons["other"], on(1, (3, 4)));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 # Desktop Guardian
 
-**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.1/DesktopGuardian-2.12.1-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.12.1) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.1/DesktopGuardian-2.12.1-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
+**[Download for Windows x64](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.3/DesktopGuardian-2.12.3-x64.msi)** · [Release notes](https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.12.3) · [SHA-256](https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.3/DesktopGuardian-2.12.3-x64.msi.sha256) · [Jirka Hub](https://github.com/Jirkas-prog/jirka-store#readme)
 
 In [Jirka Hub](https://github.com/Jirkas-prog/jirka-store), select **Install** or **Update** on the Desktop Guardian card. The dashboard uses the Microsoft Edge WebView2 Runtime.
 
@@ -18,11 +18,11 @@ Each monitor card has two previews. **Landscape** is on the left and **Portrait*
 
 Hover over a navigation icon to see its name. Press **Ctrl+K** to find a page or a saved layout profile. Select a result with the arrow keys and press Enter. Press Esc to dismiss the search. **Ctrl+F** still searches individual desktop icons.
 
-**2.12.1** · The dashboard now keeps native fallback controls out of the web view when you change displays, minimize the window or reopen it from the notification area.
+**2.12.3** · Connecting an extended display keeps the current primary grid and its saved positions. The other screen restores its own icons. The first launch repairs older docked layouts when a matching single-display layout exists.
 
 ## Quick start
 
-1. Run `DesktopGuardian-2.12.1-x64.msi` and open **Desktop Guardian** from Start.
+1. Run `DesktopGuardian-2.12.3-x64.msi` and open **Desktop Guardian** from Start.
 2. To switch from Czech to English, select **Settings** at the bottom of the sidebar, then choose **English** in the first row.
 3. Right-click a blank spot on the desktop. Under **View**, enable **Show desktop icons** and turn off **Auto arrange icons**.
 4. Open **Grid** and click a cell. Insert a column to its left or right, add a row above or below, or remove the selected row or column. Check the preview and select **Apply grid**.
@@ -31,7 +31,7 @@ Drag an icon to a new location. When you release it, the app snaps it to the nea
 
 ## Switch between displays
 
-Rotate the laptop or connect a second display in **Extend** mode. Desktop Guardian remembers both orientations for each monitor in a profile. Each orientation has its own row count, column count and icon positions. Return to a familiar setup and your icons go back to their own screens. Changing resolution or scaling keeps the same layout.
+Rotate the laptop or connect a second display in **Extend** mode. Desktop Guardian remembers both orientations for each monitor in a profile. Each orientation has its own row count, column count and icon positions. The primary layout follows the same monitor across connections. Place an icon on the external display by dragging it there. Changing resolution or scaling keeps the same layout.
 
 In **Desktop overview**, choose **Edit grid** to start with the current orientation. Switch above the preview to edit the other one. Use **Enlarge grid** for more room. Drop an icon on an occupied cell to swap the two icons. Drag icons between displays in Windows. Choose **Update layout** to accept the arrangement on both screens. [Display setup guide](docs/USER-GUIDE.md#rotate-or-connect-a-display)
 
@@ -89,7 +89,7 @@ Desktop Guardian is a native Rust application for 64-bit Windows. See the [user 
 The MSI installs for the current Windows user. The installer and application are unsigned. Windows may show an unknown publisher warning. Download both files from this release and compare the checksum before running the installer. In PowerShell, open the folder containing the two files and run the following command.
 
 ```powershell
-$msi = 'DesktopGuardian-2.12.1-x64.msi'
+$msi = 'DesktopGuardian-2.12.3-x64.msi'
 $expected = (Get-Content -LiteralPath "$msi.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $expected) {
     throw 'The downloaded file differs from the release.'
