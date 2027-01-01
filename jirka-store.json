@@ -8,12 +8,12 @@
       "description": "Uprav mřížky na šířku i na výšku na jedné kartě. Přetahuj ikony nebo připrav profil pro odpojený monitor. Windows x64.",
       "descriptionEn": "Edit landscape and portrait grids on one display card. Drag icons into place or prepare a profile for a disconnected monitor. Windows x64.",
       "category": "pc",
-      "version": "2.12.0",
+      "version": "2.12.1",
       "kind": "link",
       "repository": "https://github.com/Jirkas-prog/desktop-guardian",
-      "url": "https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.0/DesktopGuardian-2.12.0-x64.msi",
-      "sha256": "7a378b2215286bb529281264ef0bf3ba52430245baeb2893eeb86224e8e2c9e3",
-      "installUrl": "https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.12.0",
+      "url": "https://github.com/Jirkas-prog/desktop-guardian/releases/download/v2.12.1/DesktopGuardian-2.12.1-x64.msi",
+      "sha256": "f559073d4a42a16983aa38267057df95eca022d56d69d76c653de3a9d0cb2618",
+      "installUrl": "https://github.com/Jirkas-prog/desktop-guardian/releases/tag/v2.12.1",
       "iconUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/icon.png",
       "screenshotUrl": "https://raw.githubusercontent.com/Jirkas-prog/desktop-guardian/main/store/desktop-guardian/preview.jpg"
     }
